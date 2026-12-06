@@ -288,9 +288,12 @@ class ArchiveSectionConfig(PluginConfigBase):
     )
     dir: str = setting(
         "归档目录",
-        default="~/maibot/data/maimai-notes/drawings",
-        description="默认在宿主图片缓存之外，不受它的 14 天清理影响。",
-        json_schema_extra={"placeholder": "~/maibot/data/maimai-notes/drawings"},
+        default="",
+        description=(
+            "留空 = 宿主分配给本插件的数据目录下的 drawings（推荐，跨平台、跟着实例走）。"
+            "想放到别处再填路径，支持 ~。"
+        ),
+        json_schema_extra={"placeholder": "（留空）宿主数据目录/drawings"},
     )
     cleanup_enabled: bool = setting(
         "自动清理旧画",
@@ -734,8 +737,18 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
     # ---------- 内部工具 ----------
 
     def _extra_font_dirs(self) -> list[str]:
+        """额外字体目录：用户配置的在前，宿主数据目录下的 fonts/ 在后。
+
+        自带字体已经够用，这条只是让"把字体丢进插件数据目录"也能生效，
+        不依赖实例装在 `~/maibot` 这个假设。
+        """
         font_cfg = getattr(self.config, "font", None)
-        return list(getattr(font_cfg, "extra_dirs", None) or [])
+        dirs = [str(d) for d in (getattr(font_cfg, "extra_dirs", None) or []) if str(d).strip()]
+        try:
+            dirs.append(os.path.join(str(self.ctx.paths.data_dir), "fonts"))
+        except Exception:
+            pass
+        return dirs
 
     def _font_family(self) -> str:
         font_cfg = getattr(self.config, "font", None)
@@ -796,14 +809,29 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         return getattr(self.config, "archive", None)
 
     def _archive_dir(self) -> str:
+        """归档目录：留空时用宿主分配的数据目录，避免写死实例位置。
+
+        以前默认写死 `~/maibot/data/...`，等于假设实例就装在 `~/maibot`；
+        Windows 用户装在别的盘时，归档会落到用户主目录下一个找不到的地方。
+        """
         cfg = self._archive_cfg()
-        raw = str(getattr(cfg, "dir", "") or "~/maibot/data/maimai-notes/drawings")
-        return os.path.expanduser(raw)
+        raw = str(getattr(cfg, "dir", "") or "").strip()
+        if raw:
+            return os.path.expanduser(raw)
+        try:
+            return os.path.join(str(self.ctx.paths.data_dir), "drawings")
+        except Exception:
+            # 拿不到宿主路径时退回旧位置，至少不会崩
+            return os.path.expanduser("~/maibot/data/maimai-notes/drawings")
 
     @staticmethod
     def _slugify(text: str, limit: int = 24) -> str:
-        """把描述压成适合做文件名的短串。"""
-        cleaned = re.sub(r"[\s/\\:*?\"<>|]+", "_", (text or "").strip())
+        """把描述压成适合做文件名的短串。
+
+        除了 Windows 上非法的 `\\ / : * ? " < > |`，还清掉控制字符（0x00–0x1F、0x7F）——
+        它们在 Windows 文件名里同样非法，模型偶尔会带出这类不可见字符。
+        """
+        cleaned = re.sub(r'[\x00-\x1f\x7f\s/\\:*?"<>|]+', "_", (text or "").strip())
         cleaned = cleaned.strip("._")
         return cleaned[:limit] if cleaned else "drawing"
 

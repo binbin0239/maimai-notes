@@ -44,6 +44,21 @@
   现在改成"没有找到任何字体文件，文字会整段丢失"。
 - `draw_svg` 成功返回里不再带 `svg_code`（每画一次往上下文塞 2~4KB，没有用处）。
 
+### 跨平台：归档目录不再写死 `~/maibot`
+
+上架要照顾 Windows 用户，复查了路径与文件名：
+
+- **归档目录原来默认 `~/maibot/data/maimai-notes/drawings`**，等于假设实例就装在 `~/maibot`。
+  Windows 用户装在 `D:\MaiBot` 时，归档会落到 `C:\Users\<名字>\maibot\...` 这种找不到的地方。
+  改成 **`dir` 默认留空 = 宿主按插件分配的 `ctx.paths.data_dir/drawings`**，跟着实例走；
+  填了路径才用填的（支持 `~`）。拿不到宿主路径时退回旧位置，不崩。
+  → 已有配置里写着老路径的不受影响，归档位置保持不变。
+- **`_extra_font_dirs()` 补上宿主数据目录下的 `fonts/`**，同样不依赖实例位置。
+- **`_slugify()` 现在清掉控制字符（0x00–0x1F、0x7F）**，它们在 Windows 文件名里非法；
+  连同原有的 `\ / : * ? " < > |` 一起替换成 `_`。
+  （`CON`/`PRN` 这类 Windows 保留名不用管：文件名是 `YYYYMMDD-HHMMSS-CON.png`，
+  去掉扩展名后的整名不是保留名。）
+
 ### 没写尺寸的 SVG 现在会给提示
 
 `<svg>` 上既没有 `width`/`height` 也没有 `viewBox` 时，resvg 按默认 **100×100** 渲染，

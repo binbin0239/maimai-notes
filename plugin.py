@@ -246,8 +246,11 @@ class ArchiveSectionConfig(PluginConfigBase):
     )
     cleanup_enabled: bool = setting(
         "自动清理旧画",
-        default=False,
-        description="默认关闭，关闭时归档只增不减。开启后按下面两条规则清理。",
+        default=True,
+        description=(
+            "默认开启，按下面两条规则清理旧图，避免归档无限增长。"
+            "想全部留着就关掉它，关闭时只增不减。"
+        ),
     )
     max_days: int = setting(
         "保留天数",

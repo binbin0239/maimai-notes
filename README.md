@@ -12,6 +12,8 @@
 基于 [spica 的 easysvg-creator](https://github.com/sp1ca0722/maibot-easysvg-creator)（MIT）改写，
 主要解决两件事：**字体**和**工具可见性**。
 
+版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 画图
 
 工具 `draw_svg`：你写 SVG，插件渲染成 PNG 直接发到聊天里。

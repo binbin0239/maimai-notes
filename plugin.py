@@ -649,14 +649,15 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         import time as _time
 
         cached = _SESSION_GROUP_CACHE.get(key)
-        now = _time.monotonic()
-        if cached is not None and now - cached[1] < _SESSION_GROUP_TTL_SEC:
+        if cached is not None and _time.monotonic() - cached[1] < _SESSION_GROUP_TTL_SEC:
             return cached[0]
 
         group_id = ""
+        resolved = False
         try:
             result = await self.ctx.chat.get_group_streams()
             streams = self._streams_of(result)
+            resolved = True
             for item in streams:
                 if str(item.get("stream_id") or "") == key:
                     group_id = str(item.get("group_id") or "")
@@ -664,7 +665,12 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         except Exception:
             group_id = ""
 
-        _SESSION_GROUP_CACHE[key] = (group_id, now)
+        # 只有"真的查成功了"才缓存：
+        # - 查成功但没匹配到，多半是私聊，缓存空串能省掉后续每次画的 RPC；
+        # - 查失败不缓存，否则一次异常会让白名单失效整整 5 分钟。
+        # 时间戳在查询**返回之后**取，缓存期才是完整的 TTL。
+        if resolved:
+            _SESSION_GROUP_CACHE[key] = (group_id, _time.monotonic())
         return group_id
 
     # ---------- Hook：群聊白名单 ----------

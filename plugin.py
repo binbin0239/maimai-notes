@@ -68,7 +68,49 @@ def _resolve_chat_scope() -> str:
     return "all" if allow else "private"
 
 
+def _resolve_render_defaults() -> tuple[int, int, int]:
+    """导入期读一次 `[render]` 的像素配置。
+
+    工具参数的说明文字是静态的，写死数字会和用户改过的配置对不上。
+    这里读实际值，再由 `on_config_update` 在配置变化时触发重载来保持同步。
+
+    Args:
+        无。
+
+    Returns:
+        (default_pixel, min_pixel, max_pixel)，读不到时用内置默认值。
+    """
+    default, lo, hi = 1280, 320, 2560
+    try:
+        import tomllib
+
+        cfg_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "config.toml"
+        )
+        with open(cfg_path, "rb") as fh:
+            data = tomllib.load(fh)
+        render = data.get("render") or {}
+        default = int(render.get("default_pixel", default) or default)
+        lo = int(render.get("min_pixel", lo) or lo)
+        hi = int(render.get("max_pixel", hi) or hi)
+    except Exception:
+        pass
+    if lo > hi:
+        lo, hi = hi, lo
+    return default, lo, hi
+
+
 _CHAT_SCOPE = _resolve_chat_scope()
+
+# 导入期读到的像素配置，用于生成参数说明；配置变了由 on_config_update 触发重载来刷新。
+_BAKED_RENDER = _resolve_render_defaults()
+_DEFAULT_PIXEL, _MIN_PIXEL, _MAX_PIXEL = _BAKED_RENDER
+
+_SIZE_DESC = (
+    "目标长边像素（可选）。不传用默认 %d；内容多、字多、要看细节时调大（上限 %d），"
+    "小图标或轻量示意可以调小（下限 %d）。超出范围会被夹到边界值。"
+    % (_DEFAULT_PIXEL, _MAX_PIXEL, _MIN_PIXEL)
+)
 
 _PLUGIN_ID = "github.binbin0239.maimai-notes"
 _SELF_RELOAD_SCHEDULED = False
@@ -376,11 +418,11 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         except Exception:
             pass
 
-    async def _self_reload_for_scope(self) -> None:
-        """改完 allow_group 后自动重载自己，让新的 chat_scope 生效。
+    async def _self_reload_for_config(self) -> None:
+        """配置改了以后自动重载自己，让导入期算出来的东西（chat_scope、参数说明）同步。
 
-        `chat_scope` 是静态装饰器参数，而宿主更新配置时只调 `on_config_update`、不重新导入模块，
-        所以这里主动请求重载一次。延时是为了让本次配置更新的 RPC 先正常返回。
+        `chat_scope` 和工具参数说明都是静态的，而宿主更新配置时只调 `on_config_update`、
+        不重新导入模块，所以这里主动请求重载一次。延时是为了让本次配置更新的 RPC 先正常返回。
         """
         global _SELF_RELOAD_SCHEDULED
         if _SELF_RELOAD_SCHEDULED:
@@ -393,15 +435,15 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             ok = await self.ctx.component.reload_plugin(_PLUGIN_ID)
             success = bool(ok.get("success")) if isinstance(ok, dict) else bool(ok)
             if success:
-                self.ctx.logger.info("allow_group 变更，插件已自动重载")
+                self.ctx.logger.info("配置变化，插件已自动重载")
             else:
                 self.ctx.logger.warning(
-                    "allow_group 变更后自动重载未成功（%s），请手动重启 MaiBot" % ok
+                    "配置变化后自动重载未成功（%s），请手动重启 MaiBot" % ok
                 )
         except Exception as exc:  # noqa: BLE001
             try:
                 self.ctx.logger.warning(
-                    "allow_group 变更后自动重载失败：%s；请手动重启 MaiBot" % exc
+                    "配置变化后自动重载失败：%s；请手动重启 MaiBot" % exc
                 )
             except Exception:
                 pass
@@ -422,15 +464,28 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                 "麦麦笔记配置已更新 (scope=%s, version=%s)" % (scope, version)
             )
             self._check_font_families(discover_fonts(self._extra_font_dirs()))
-            # chat_scope 是静态装饰器参数，靠自动重载一次来同步
+            # chat_scope 和工具参数说明都是导入期算出来的，靠自动重载一次来同步
             want = "all" if bool(getattr(self.config.plugin, "allow_group", False)) else "private"
+            render = getattr(self.config, "render", None)
+            now_render = (
+                int(getattr(render, "default_pixel", _DEFAULT_PIXEL) or _DEFAULT_PIXEL),
+                int(getattr(render, "min_pixel", _MIN_PIXEL) or _MIN_PIXEL),
+                int(getattr(render, "max_pixel", _MAX_PIXEL) or _MAX_PIXEL),
+            )
+            reasons = []
             if want != _CHAT_SCOPE:
+                reasons.append("chat_scope %s→%s" % (_CHAT_SCOPE, want))
+            if now_render != _BAKED_RENDER:
+                reasons.append(
+                    "像素 %s→%s" % (tuple(_BAKED_RENDER), tuple(now_render))
+                )
+            if reasons:
                 self.ctx.logger.info(
-                    "allow_group 需要从 %s 变为 %s，正在自动重载插件…" % (_CHAT_SCOPE, want)
+                    "%s，正在自动重载插件…" % "；".join(reasons)
                 )
                 import asyncio
 
-                asyncio.create_task(self._self_reload_for_scope())
+                asyncio.create_task(self._self_reload_for_config())
         except Exception:
             pass
 
@@ -861,7 +916,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             "字体：不写是无衬线黑体；font-family=\"serif\" 是宋体，\"monospace\" 是中文等宽；"
             "font-weight=\"bold\" 有粗体。\n"
             "符号用 ✓ ★ → ● ⚠ 这类（能渲染）；✅ 🎉 😀 这类彩色 emoji 渲染不出来，别用。\n"
-            "可传 size 指定长边像素（默认 1280；内容多、字多就调大）。"
+            f"可传 size 指定长边像素（默认 {_DEFAULT_PIXEL}；内容多、字多就调大）。"
             "不要把 SVG 源码贴给对方，也不要输出「/svg xxx」这类命令文本。"
         ),
         parameters=[
@@ -874,16 +929,13 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             ToolParameterInfo(
                 name="description",
                 param_type=ToolParamType.STRING,
-                description="这张图画的是什么，一句话即可（可选，用于日志与描述）。",
+                description="这张图画的是什么，一句话即可（可选，会用作归档文件名）。",
                 required=False,
             ),
             ToolParameterInfo(
                 name="size",
                 param_type=ToolParamType.INTEGER,
-                description=(
-                    "目标长边像素（可选）。不传用默认值；内容多、字多、要看细节时调大（如 1600~2048），"
-                    "小图标/轻量示意可调小（如 480~800）。超出配置上下限会被夹住。"
-                ),
+                description=_SIZE_DESC,
                 required=False,
             ),
         ],

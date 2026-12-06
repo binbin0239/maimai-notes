@@ -1,5 +1,44 @@
 # 更新记录
 
+## 0.4.0 — 2026-12-06
+
+### 画作归档 + 自动清理
+
+宿主的 `data/images` 只保留 **14 天**（`image_file_retention_days`），
+而且清理逻辑**不看 `images.is_locked`** —— 锁了也会删。所以插件自己存一份。
+
+```toml
+[archive]
+enabled = true            # 每次画好都另存一份
+dir = "~/maibot/data/maimai-notes/drawings"
+cleanup_enabled = false   # 默认关：只增不减
+max_days = 30             # 超过 30 天删（需开启 cleanup）
+max_count = 100           # 最多留 100 张，超出删最老（需开启 cleanup）
+```
+
+- 文件名：`YYYYMMDD-HHMMSS-<描述摘要>.png`，中文保留
+- 清理两条规则先到先算：先按天数删，剩下的若仍多于 `max_count` 再从最老的删
+- **只处理 `*.png`**，同目录的其它文件不动
+- 归档失败不影响出图（只记 warning）
+- `draw_svg` 返回值多了 `saved_to`
+
+实测（造数据跑）：按天数 6→3 张、按数量 10→3 张、`cleanup_enabled=false` 时一张不删、
+同目录 `keep.txt` 未被误删。
+
+### chat_scope 的自诊断
+
+`allow_group` 决定 `chat_scope`，但它是**静态装饰器参数**，宿主更新配置时
+**只调 `on_config_update`、不重新导入模块**，所以改了不重启不会生效。
+
+现在 `on_load` 会打印生效的 `chat_scope`；`on_config_update` 发现配置与生效值不一致时
+输出明确 warning 提示重启。实测：
+
+```
+[info]    麦麦笔记已加载（可用字体 1 个，chat_scope=private）
+[info]    麦麦笔记配置已更新 (scope=self, version=)
+[warning] allow_group 已改为 all，但当前生效的 chat_scope 仍是 private；请重启 MaiBot
+```
+
 ## 0.3.0 — 2026-12-06
 
 ### 群聊默认关闭

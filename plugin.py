@@ -157,7 +157,7 @@ class PluginSectionConfig(PluginConfigBase):
     )
     config_version: str = setting(
         "配置版本",
-        default="0.6.2",
+        default="0.6.3",
         description="配置结构变更时更新。当前安装的插件版本见页面顶部。",
         json_schema_extra={"disabled": True},
     )
@@ -803,12 +803,14 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
 
     @Tool(
         "draw_svg",
-        brief_description="画图：把想法画成简笔画、示意图或流程图，直接发到聊天里。",
+        brief_description="画示意图：流程图、结构图、对比图、关系图这类矢量图，不画插画。",
         detailed_description=(
-            "适合草图、示意图、流程图、对比图、关系图这类「用图说清楚更省事」的场合。\n"
+            "用 SVG 画「说明性」的图：流程图、结构图、关系图、对比图、时间线、简单示意图、柱状/饼图。\n"
+            "不负责插画、人物画像、二次元/写实配图、照片风格图 —— 那类需求要用 AI 绘图插件，"
+            "本工具只会画规整的几何图形。\n"
             "你自己写 SVG 代码（必须含 <svg> 根标签和 width/height），本工具渲染成 PNG 直接发到聊天，"
-            "支持中文标注。\n"
-            "字体：不写就是无衬线黑体；写 font-family=\"serif\" 是宋体，\"monospace\" 是等宽；"
+            "支持中文。\n"
+            "字体：不写是无衬线黑体；font-family=\"serif\" 是宋体，\"monospace\" 是中文等宽；"
             "font-weight=\"bold\" 有粗体。\n"
             "可传 size 指定长边像素（默认 1280；内容多、字多就调大）。"
             "不要把 SVG 源码贴给对方，也不要输出「/svg xxx」这类命令文本。"

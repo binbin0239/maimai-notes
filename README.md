@@ -46,7 +46,7 @@
 [archive]
 enabled = true            # 每次画好都另存一份
 dir = ""                  # 留空 = 宿主分配给本插件的数据目录下 drawings/（推荐）
-cleanup_enabled = false   # 默认关：只增不减
+cleanup_enabled = true    # 默认开：按下面两条规则收敛
 max_days = 30             # 超过多少天删（需开启 cleanup）
 max_count = 100           # 最多留多少张，超出删最老（需开启 cleanup）
 ```
@@ -181,7 +181,7 @@ background_color = "#ffffff"
 [archive]
 enabled = true
 dir = ""
-cleanup_enabled = false
+cleanup_enabled = true
 max_days = 30
 max_count = 100
 

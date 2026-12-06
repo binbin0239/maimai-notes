@@ -3,9 +3,12 @@
 
 [plugin]
 enabled = true
-# 是否允许在群聊里画图。默认关闭时工具对群聊完全不可见（只在私聊可见）
+config_version = "0.6.3"
+# 是否允许在群聊里画图。关闭时工具对群聊完全不可见（只在私聊可见）
 allow_group = false
-config_version = "0.4.0"
+# 群聊白名单：填群号，一行一个。
+# 留空 = 打开总开关后所有群可用；填了就只在列出的群里可用
+group_whitelist = []
 
 [render]
 # 模型没指定 size 时用的长边像素
@@ -21,8 +24,10 @@ background_color = "#ffffff"
 [archive]
 # 是否把每张画另存一份（宿主 data/images 只留 14 天）
 enabled = true
-# 归档目录，默认在宿主图片缓存之外
-dir = "~/maibot/data/maimai-notes/drawings"
+# 归档目录。留空 = 宿主分配给本插件的数据目录下 drawings/
+# （<实例>/data/plugins/<插件ID>/drawings），跟着实例走、跨平台。
+# 想放到别处再填路径，支持 ~
+dir = ""
 # 是否自动清理旧图；默认开启，按 max_days / max_count 收敛
 cleanup_enabled = true
 # 超过这个天数就删（需 cleanup_enabled = true）
@@ -31,10 +36,14 @@ max_days = 30
 max_count = 100
 
 [font]
-# 额外的字体目录，优先级高于内置默认目录
-# （默认会扫 ~/maibot/data/fonts、~/.local/share/fonts、~/.fonts、
-#   /usr/local/share/fonts、/usr/share/fonts）
+# 额外的字体目录，优先级高于插件自带的 fonts/
+# （默认还会扫 ~/maibot/data/fonts、插件数据目录/fonts、~/.local/share/fonts、
+#   ~/.fonts、/usr/local/share/fonts、/usr/share/fonts）
 extra_dirs = []
 # 默认字体族。会同时作为 font-family 缺失时的兜底，
-# 以及 sans-serif / serif / monospace 的映射目标
-family = "Noto Sans CJK SC"
+# 以及 sans-serif / serif / monospace 的映射目标。
+# 注意：插件自带的是 Noto Sans SC / Noto Serif SC / Noto Sans Mono CJK SC，
+# 填别的族名（例如 Noto Sans CJK SC）会没有对应字体，图上的文字会渲染不出来
+family = "Noto Sans SC"
+serif_family = "Noto Serif SC"
+monospace_family = "Noto Sans Mono CJK SC"

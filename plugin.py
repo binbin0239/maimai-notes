@@ -133,6 +133,10 @@ _GROUP_GATED_TOOLS = frozenset({"draw_svg"})
 # 插件自带字体提供的族名。配置里填了别的名字又没有额外字体时，文字会渲染不出来。
 BUNDLED_FAMILIES = frozenset({"Noto Sans SC", "Noto Serif SC", "Noto Sans Mono CJK SC"})
 
+# 本插件写出来的归档文件名：`YYYYMMDD-HHMMSS-描述.png`（同秒重名会带 -2、-3 后缀）。
+# 清理时只认这个形状，免得用户把归档目录指到别处、别的 PNG 被一起删掉。
+_ARCHIVE_FILENAME_RE = re.compile(r"^\d{8}-\d{6}-.+\.png$", re.IGNORECASE)
+
 
 def discover_fonts(extra_dirs: list[str] | None = None) -> list[str]:
     """扫描字体目录，返回字体文件绝对路径列表（按目录组合缓存）。
@@ -383,6 +387,13 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             fonts: `discover_fonts()` 扫到的字体文件列表。
         """
         try:
+            if not fonts:
+                self.ctx.logger.warning(
+                    "没有找到任何字体文件，图上的文字会整段丢失（图形仍能画）；"
+                    "检查插件目录下的 fonts/ 是否完整，或往额外字体目录放字体。"
+                )
+                return
+
             extra_fonts = [
                 f for f in fonts if os.path.dirname(f) != _bundled_font_dir()
             ]
@@ -741,8 +752,13 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             directory = self._archive_dir()
             os.makedirs(directory, exist_ok=True)
             stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-            filename = "%s-%s.png" % (stamp, self._slugify(description))
-            path = os.path.join(directory, filename)
+            base = "%s-%s" % (stamp, self._slugify(description))
+            path = os.path.join(directory, base + ".png")
+            # 同一秒画两张会撞名，加序号避开（序号后缀仍符合清理用的文件名规则）
+            index = 2
+            while os.path.exists(path) and index <= 99:
+                path = os.path.join(directory, "%s-%d.png" % (base, index))
+                index += 1
             with open(path, "wb") as fh:
                 fh.write(png_data)
             return path
@@ -777,7 +793,8 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
 
             entries: list[tuple[float, str]] = []
             for name in os.listdir(directory):
-                if not name.lower().endswith(".png"):
+                # 只认本插件写出来的文件名，别人的 PNG 一律不碰
+                if not _ARCHIVE_FILENAME_RE.match(name):
                     continue
                 full = os.path.join(directory, name)
                 if os.path.isfile(full):
@@ -819,31 +836,95 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                 pass
             return {"removed": 0, "kept": 0, "skipped": "error: %s" % exc}
 
+    _LENGTH_RE = re.compile(r"^\s*([\d.]+)\s*([a-zA-Z%]*)\s*$")
+    _RELATIVE_UNITS = frozenset({"%", "em", "ex", "rem", "vw", "vh", "vmin", "vmax"})
+
     @staticmethod
-    def _apply_max_pixel(svg_code: str, max_pixel: int) -> str:
-        """把 SVG 输出尺寸等比缩放到长边等于 max_pixel。"""
+    def _attr_span(attrs_text: str, name: str):
+        """在 SVG 根标签的属性串里定位一个属性。
+
+        同时认双引号、单引号、无引号三种写法；`stroke-width` 这类带前缀的属性不会被误认成
+        `width`（前面加负向后顾断言排除 `-` 和字母数字）。
+
+        Args:
+            attrs_text: `<svg ...>` 里 `svg` 之后、`>` 之前的那段。
+            name: 属性名（大小写不敏感）。
+
+        Returns:
+            (start, end, value, quote)；找不到返回 None。
+        """
+        pattern = re.compile(
+            r"(?i)(?<![\w-])"
+            + re.escape(name)
+            + r"\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))"
+        )
+        match = pattern.search(attrs_text)
+        if match is None:
+            return None
+        value = next((g for g in match.groups() if g is not None), "")
+        if match.group(1) is not None:
+            quote = '"'
+        elif match.group(2) is not None:
+            quote = "'"
+        else:
+            quote = ""
+        return match.start(), match.end(), value, quote
+
+    @classmethod
+    def _length_value(cls, raw: str) -> float | None:
+        """把 width/height 解析成绝对像素。
+
+        百分比、em 这类相对单位无法在不知道画布时换算，返回 None 交给 viewBox 兜底——
+        否则 `width="100%"` 会被当成 100 参与计算，把图拉变形。
+
+        Args:
+            raw: 属性原始值，例如 "800"、"800px"、"100%"。
+
+        Returns:
+            绝对像素值；相对单位或解析失败返回 None。
+        """
+        match = cls._LENGTH_RE.match(raw or "")
+        if match is None:
+            return None
+        if (match.group(2) or "").lower() in cls._RELATIVE_UNITS:
+            return None
+        try:
+            return float(match.group(1))
+        except ValueError:
+            return None
+
+    @classmethod
+    def _apply_max_pixel(cls, svg_code: str, max_pixel: int) -> str:
+        """把 SVG 输出尺寸等比缩放到长边等于 max_pixel。
+
+        只改 `width` / `height` / `viewBox`，其余属性原样保留（含单引号、无引号写法）；
+        宽高缺失或写成相对单位时，退回 viewBox 的比例。
+
+        Args:
+            svg_code: 原始 SVG。
+            max_pixel: 目标长边像素。
+
+        Returns:
+            改写后的 SVG；无法判断尺寸时原样返回。
+        """
         max_pixel = max(1, int(max_pixel))
 
         tag_match = re.search(r"<svg\b([^>]*)>", svg_code, flags=re.IGNORECASE)
-        if not tag_match:
+        if tag_match is None:
             return svg_code
         attrs_text = tag_match.group(1)
 
-        attrs: dict[str, str] = {}
-        for attr_match in re.finditer(r'([\w:.-]+)\s*=\s*"([^"]*)"', attrs_text):
-            attrs[attr_match.group(1)] = attr_match.group(2)
+        width_attr = cls._attr_span(attrs_text, "width")
+        height_attr = cls._attr_span(attrs_text, "height")
+        viewbox_attr = cls._attr_span(attrs_text, "viewBox")
 
-        def to_number(value: str) -> float | None:
-            number_match = re.match(r"([\d.]+)", value.strip())
-            return float(number_match.group(1)) if number_match else None
+        base_width = cls._length_value(width_attr[2]) if width_attr else None
+        base_height = cls._length_value(height_attr[2]) if height_attr else None
 
-        width = to_number(attrs.get("width", ""))
-        height = to_number(attrs.get("height", ""))
-        viewbox = attrs.get("viewBox") or attrs.get("viewbox")
         viewbox_width: float | None = None
         viewbox_height: float | None = None
-        if viewbox:
-            parts = str(viewbox).split()
+        if viewbox_attr is not None:
+            parts = str(viewbox_attr[2]).split()
             if len(parts) == 4:
                 try:
                     viewbox_width = float(parts[2])
@@ -851,29 +932,72 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                 except ValueError:
                     pass
 
-        base_width = width if width is not None else viewbox_width
-        base_height = height if height is not None else viewbox_height
-        if base_width is None or base_height is None or base_width <= 0 or base_height <= 0:
-            return svg_code
+        has_wh = (
+            base_width is not None
+            and base_height is not None
+            and base_width > 0
+            and base_height > 0
+        )
+        if not has_wh:
+            # 宽高缺失或是相对单位：用 viewBox 的比例补，两个属性都要重写
+            if (
+                viewbox_width is not None
+                and viewbox_height is not None
+                and viewbox_width > 0
+                and viewbox_height > 0
+            ):
+                base_width, base_height = viewbox_width, viewbox_height
+            else:
+                return svg_code
 
         scale = max_pixel / max(base_width, base_height)
         if scale <= 0:
             return svg_code
 
         def format_number(value: float) -> str:
+            numeric = float(value)
             return (
-                str(int(round(value)))
-                if value.is_integer()
-                else f"{value:.2f}".rstrip("0").rstrip(".")
+                str(int(round(numeric)))
+                if numeric.is_integer()
+                else f"{numeric:.2f}".rstrip("0").rstrip(".")
             )
 
-        attrs["width"] = format_number(base_width * scale)
-        attrs["height"] = format_number(base_height * scale)
-        if "viewBox" not in attrs and "viewbox" not in attrs:
-            attrs["viewBox"] = f"0 0 {format_number(base_width)} {format_number(base_height)}"
+        appends: list[tuple[str, str]] = []
+        if viewbox_attr is None:
+            appends.append(
+                (
+                    "viewBox",
+                    "0 0 %s %s"
+                    % (format_number(base_width), format_number(base_height)),
+                )
+            )
 
-        new_attrs_text = " " + " ".join(f'{key}="{value}"' for key, value in attrs.items())
-        return svg_code[: tag_match.start()] + "<svg" + new_attrs_text + ">" + svg_code[tag_match.end():]
+        new_attrs = attrs_text
+        for name, value in (
+            ("width", format_number(base_width * scale)),
+            ("height", format_number(base_height * scale)),
+        ):
+            span = cls._attr_span(new_attrs, name)
+            if span is None:
+                appends.append((name, value))
+            else:
+                new_attrs = new_attrs[: span[0]] + f'{name}="{value}"' + new_attrs[span[1] :]
+
+        if appends:
+            body = new_attrs.rstrip()
+            tail = ""
+            if body.endswith("/"):  # <svg .../> 的自闭合斜杠要留在最后
+                body = body[:-1].rstrip()
+                tail = " /"
+            new_attrs = body + "".join(f' {n}="{v}"' for n, v in appends) + tail
+
+        return (
+            svg_code[: tag_match.start()]
+            + "<svg"
+            + new_attrs
+            + ">"
+            + svg_code[tag_match.end() :]
+        )
 
     @staticmethod
     def _optimize_svg(svg_code: str) -> str:
@@ -1011,7 +1135,6 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                     "status": "success",
                     "pixel": pixel,
                     "saved_to": saved_to,
-                    "svg_code": optimized,
                     "image_sent": True,
                 }
 

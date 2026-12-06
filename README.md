@@ -46,13 +46,13 @@
 [archive]
 enabled = true            # 每次画好都另存一份
 dir = "~/maibot/data/maimai-notes/drawings"
-cleanup_enabled = false   # 默认关：只增不减
+cleanup_enabled = true    # 默认开：按下面两条规则收敛
 max_days = 30             # 超过多少天删（需开启 cleanup）
 max_count = 100           # 最多留多少张，超出删最老（需开启 cleanup）
 ```
 
 - 文件名 `YYYYMMDD-HHMMSS-<描述摘要>.png`，中文保留
-- 清理只处理 `*.png`，同目录其它文件不动
+- 清理只处理 `*.png`，同目录其它文件不动；**默认开启**，想全留着就关掉 `cleanup_enabled`
 - 归档失败不影响出图，`draw_svg` 返回值里有 `saved_to`
 
 ## 群聊：默认关闭 + 白名单

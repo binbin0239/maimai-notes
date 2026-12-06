@@ -19,7 +19,7 @@ import os
 import re
 from typing import Any
 
-from maibot_sdk import Field, MaiBotPlugin, PluginConfigBase, Tool
+from maibot_sdk import Field, HookHandler, MaiBotPlugin, PluginConfigBase, Tool
 from maibot_sdk.types import ToolParameterInfo, ToolParamType
 
 DEFAULT_FONT_DIRS = (
@@ -63,6 +63,12 @@ _CHAT_SCOPE = _resolve_chat_scope()
 
 _PLUGIN_ID = "github.binbin0239.maimai-notes"
 _SELF_RELOAD_SCHEDULED = False
+
+# 本轮发图记录：会话 ID -> 发图时刻（monotonic）。
+# 已发出的图不会进入回复模型的"待回答"视野，它会以为用户又提了一次要求，
+# 于是说出「又画？刚给过」这类与事实相反的话。用下面的 Hook 在回复前补一句因果说明。
+_RECENT_DRAWS: dict[str, float] = {}
+_RECENT_DRAW_TTL_SEC = 180.0
 
 
 def discover_fonts(extra_dirs: list[str] | None = None) -> list[str]:
@@ -336,6 +342,57 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                 asyncio.create_task(self._self_reload_for_scope())
         except Exception:
             pass
+
+    # ---------- Hook：修正回复层的时序误判 ----------
+
+    @HookHandler(
+        "maisaka.replyer.before_request",
+        name="draw_reply_hint",
+        description="本轮刚发过图时，提醒回复模型那张图就是对这句话的回答，别再说「又画」「刚给过」",
+        timeout_ms=3000,
+    )
+    async def draw_reply_hint(
+        self, session_id: str = "", extra_prompt: str = "", **kwargs: Any
+    ) -> dict[str, Any]:
+        """给回复层补一句因果说明。
+
+        宿主的回复生成是独立一次模型调用：历史里已经有她刚发的图，而用户那句话又被标成
+        「现在引起你的注意」，于是模型容易读成「图是之前给的 → 他现在又要一张」，
+        说出「又画？刚那张不是刚给你了」这种和事实相反的话。
+
+        Args:
+            session_id: 当前会话 ID。
+            extra_prompt: 宿主已拼好的额外回复要求。
+
+        Returns:
+            HookResult 字典；没发过图时直接放行。
+        """
+        if not session_id:
+            return {"action": "continue"}
+        sent_at = _RECENT_DRAWS.pop(str(session_id), None)
+        if sent_at is None:
+            return {"action": "continue"}
+
+        import time as _time
+
+        if _time.monotonic() - sent_at > _RECENT_DRAW_TTL_SEC:
+            return {"action": "continue"}
+
+        note = (
+            "【本轮已发图】你刚用 draw_svg 把图画好并直接发出去了，"
+            "聊天记录末尾那张图就是对这句话的回答，请求已经完成。\n"
+            "现在只写一句极简确认（例如「画好了」），也可以不说话；"
+            "不要把它当成对方又要一张，不要说「又画」「刚不是给过」这类话。"
+        )
+        merged = ("%s\n%s" % (extra_prompt, note)) if str(extra_prompt or "").strip() else note
+        try:
+            self.ctx.logger.info("回复层已注入「本轮已发图」提示")
+        except Exception:
+            pass
+        return {
+            "action": "continue",
+            "modified_kwargs": {**kwargs, "session_id": session_id, "extra_prompt": merged},
+        }
 
     # ---------- 内部工具 ----------
 
@@ -663,6 +720,9 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
 
             if stream_id:
                 await self.ctx.send.image(image_b64, stream_id)
+                import time as _time
+
+                _RECENT_DRAWS[str(stream_id)] = _time.monotonic()
                 return {
                     "content": (
                         "✅ 已画好并直接发到聊天里（长边 %dpx）。\n"

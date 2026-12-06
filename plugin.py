@@ -9,8 +9,10 @@
    时需要一个默认字体族，缺了就整段丢字（形状正常、文字全没）。
    所以这里扫描字体目录，把 `font_files` 和四个 `*_family` 一起传下去。
 2. **工具走按需检索**（不设 `core_tool`）。画图不是每轮都用，常驻会白占 prompt token；
-   deferred 之后由 `tool_search` 按名称/关键词捞出来。因此**描述里必须写清中文关键词**
-   （画、草图、示意图、流程图、简笔画、图标），否则她搜不到。
+   deferred 之后由 `tool_search` 按名称加载进来。
+   **描述要短**：宿主每轮把每个 deferred 工具的**完整描述**拼进 `<system-reminder>`
+   （`build_deferred_tools_reminder()`），长描述就是每轮固定开销。
+   所以也不必往描述里塞关键词——她每轮都看得见整段，`tool_search` 只是按名称/子串把工具加载成可调用。
 """
 
 import base64
@@ -906,16 +908,12 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
 
     @Tool(
         "draw_svg",
-        brief_description="画示意图：流程图、结构图、对比图、关系图这类矢量图，不画插画。",
+        brief_description="画图：把想法画成简笔画、示意图或流程图，直接发到聊天里。",
         detailed_description=(
-            "用 SVG 画「说明性」的图：流程图、结构图、关系图、对比图、时间线、简单示意图、柱状/饼图。\n"
-            "不负责插画、人物画像、二次元/写实配图、照片风格图 —— 那类需求要用 AI 绘图插件，"
-            "本工具只会画规整的几何图形。\n"
-            "你自己写 SVG 代码（必须含 <svg> 根标签和 width/height），本工具渲染成 PNG 直接发到聊天，"
-            "支持中文。\n"
-            "字体：不写是无衬线黑体；font-family=\"serif\" 是宋体，\"monospace\" 是中文等宽；"
-            "font-weight=\"bold\" 有粗体。\n"
-            "符号用 ✓ ★ → ● ⚠ 这类（能渲染）；✅ 🎉 😀 这类彩色 emoji 渲染不出来，别用。\n"
+            "适合草图、示意图、流程图、对比图、关系图、简笔画这类「用图说清楚更省事」的场合。\n"
+            "你自己写 SVG 代码（必须含 <svg> 根标签和 width/height），"
+            "本工具渲染成 PNG 直接发到聊天，支持中文。\n"
+            "符号用 ✓ ★ → ●，彩色 emoji 渲染不出来别用；字体写 serif 是宋体、monospace 是中文等宽。\n"
             f"可传 size 指定长边像素（默认 {_DEFAULT_PIXEL}；内容多、字多就调大）。"
             "不要把 SVG 源码贴给对方，也不要输出「/svg xxx」这类命令文本。"
         ),

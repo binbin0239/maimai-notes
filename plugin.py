@@ -33,6 +33,35 @@ DEFAULT_FONT_DIRS = (
 _FONT_CACHE: dict[tuple[str, ...], list[str]] = {}
 
 
+def _resolve_chat_scope() -> str:
+    """按插件目录 config.toml 的 `[plugin] allow_group` 决定工具可见范围。
+
+    宿主的 `chat_scope` 是**静态**的（定义在装饰器上），但插件重载时模块会被重新导入，
+    所以这里在导入期读一次配置：允许群聊 → `all`，否则 → `private`（群聊里模型看不到本工具）。
+
+    Args:
+        无。
+
+    Returns:
+        "all" 或 "private"。读不到配置时按更安全的 "private"。
+    """
+    try:
+        import tomllib
+
+        cfg_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "config.toml"
+        )
+        with open(cfg_path, "rb") as fh:
+            data = tomllib.load(fh)
+        allow = bool((data.get("plugin") or {}).get("allow_group", False))
+    except Exception:
+        allow = False
+    return "all" if allow else "private"
+
+
+_CHAT_SCOPE = _resolve_chat_scope()
+
+
 def discover_fonts(extra_dirs: list[str] | None = None) -> list[str]:
     """扫描字体目录，返回字体文件绝对路径列表（按目录组合缓存）。
 
@@ -68,7 +97,14 @@ class PluginSectionConfig(PluginConfigBase):
     __ui_order__ = 0
 
     enabled: bool = Field(default=True, description="是否启用插件")
-    config_version: str = Field(default="0.2.0", description="配置版本")
+    config_version: str = Field(default="0.3.0", description="配置版本")
+    allow_group: bool = Field(
+        default=False,
+        description=(
+            "是否允许在群聊里画图。默认关闭时工具对群聊完全不可见（只在私聊可见）。"
+            "改动后插件会自动重载；若没生效则重启 MaiBot。"
+        ),
+    )
 
 
 class RenderSectionConfig(PluginConfigBase):
@@ -87,7 +123,7 @@ class RenderSectionConfig(PluginConfigBase):
         description="允许的最小长边。模型指定更小的会被抬到这个值。",
     )
     max_pixel: int = Field(
-        default=2048,
+        default=2560,
         description="允许的最大长边。模型指定更大的会被压到这个值（防渲染过慢/图片过大）。",
     )
     background_enabled: bool = Field(default=True, description="是否填充默认背景色")
@@ -335,6 +371,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             ),
         ],
         visibility="deferred",
+        chat_scope=_CHAT_SCOPE,
     )
     async def draw_svg(
         self,

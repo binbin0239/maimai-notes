@@ -70,6 +70,13 @@ _SELF_RELOAD_SCHEDULED = False
 _RECENT_DRAWS: dict[str, float] = {}
 _RECENT_DRAW_TTL_SEC = 180.0
 
+# 会话 -> (群号, 缓存时刻)，用于判断某个会话是不是白名单内的群。
+_SESSION_GROUP_CACHE: dict[str, tuple[str, float]] = {}
+_SESSION_GROUP_TTL_SEC = 300.0
+
+# 受群聊白名单约束的工具。将来加文档类工具时，把名字加进这里即可沿用同一套白名单。
+_GROUP_GATED_TOOLS = frozenset({"draw_svg"})
+
 
 def discover_fonts(extra_dirs: list[str] | None = None) -> list[str]:
     """扫描字体目录，返回字体文件绝对路径列表（按目录组合缓存）。
@@ -137,7 +144,7 @@ class PluginSectionConfig(PluginConfigBase):
     )
     config_version: str = setting(
         "配置版本",
-        default="0.6.0",
+        default="0.6.1",
         description="配置结构变更时更新。当前安装的插件版本见页面顶部。",
         json_schema_extra={"disabled": True},
     )
@@ -145,8 +152,16 @@ class PluginSectionConfig(PluginConfigBase):
         "允许在群聊里画图",
         default=False,
         description=(
-            "关闭时只有私聊能用，群聊里模型完全看不到这个工具。"
-            "保存后插件会自动重载一次，约 2 秒生效。"
+            "总开关。关闭时只有私聊能用，群聊里模型完全看不到这个工具。"
+            "打开后再由下面的白名单决定具体哪些群能用。保存后插件会自动重载一次，约 2 秒生效。"
+        ),
+    )
+    group_whitelist: list[str] = setting(
+        "群聊白名单",
+        default_factory=list,
+        description=(
+            "填群号，一个一行。留空表示打开开关后所有群都能用；填了就只在列出的群里可用。"
+            "需要先打开上面的总开关，否则本项不生效。"
         ),
     )
 
@@ -392,6 +407,109 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         return {
             "action": "continue",
             "modified_kwargs": {**kwargs, "session_id": session_id, "extra_prompt": merged},
+        }
+
+    # ---------- 群聊白名单 ----------
+
+    def _group_whitelist(self) -> set[str]:
+        cfg = getattr(self.config, "plugin", None)
+        raw = getattr(cfg, "group_whitelist", None) or []
+        return {str(x).strip() for x in raw if str(x).strip()}
+
+    def _allow_group(self) -> bool:
+        cfg = getattr(self.config, "plugin", None)
+        return bool(getattr(cfg, "allow_group", False))
+
+    async def _session_group_id(self, session_id: str) -> str:
+        """查会话所属群号。
+
+        Args:
+            session_id: 会话 ID（与 stream_id 相同）。
+
+        Returns:
+            群号；私聊或查不到时返回空字符串。
+        """
+        key = str(session_id or "")
+        if not key:
+            return ""
+
+        import time as _time
+
+        cached = _SESSION_GROUP_CACHE.get(key)
+        now = _time.monotonic()
+        if cached is not None and now - cached[1] < _SESSION_GROUP_TTL_SEC:
+            return cached[0]
+
+        group_id = ""
+        try:
+            result = await self.ctx.chat.get_group_streams()
+            streams = (result or {}).get("streams") or []
+            for item in streams:
+                if str(item.get("stream_id") or "") == key:
+                    group_id = str(item.get("group_id") or "")
+                    break
+        except Exception:
+            group_id = ""
+
+        _SESSION_GROUP_CACHE[key] = (group_id, now)
+        return group_id
+
+    # ---------- Hook：群聊白名单 ----------
+
+    @HookHandler(
+        "maisaka.planner.before_request",
+        name="hide_gated_tools_in_unlisted_group",
+        description="白名单外的群聊里，把画图工具从本轮工具表里摘掉",
+        timeout_ms=4000,
+    )
+    async def hide_gated_tools_in_unlisted_group(
+        self, session_id: str = "", tool_definitions: list | None = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        """按白名单过滤本轮工具表。
+
+        只有「总开关打开 + 白名单非空 + 当前是群聊 + 群号不在白名单」时才摘除，
+        其它情况一律放行（私聊、白名单为空、总开关关闭都不动）。
+
+        Args:
+            session_id: 当前会话 ID。
+            tool_definitions: 本轮准备发给 planner 的工具定义列表。
+
+        Returns:
+            HookResult 字典。
+        """
+        if not isinstance(tool_definitions, list) or not session_id:
+            return {"action": "continue"}
+        if not self._allow_group():
+            return {"action": "continue"}
+        whitelist = self._group_whitelist()
+        if not whitelist:
+            return {"action": "continue"}
+
+        group_id = await self._session_group_id(session_id)
+        if not group_id or group_id in whitelist:
+            return {"action": "continue"}
+
+        kept = [
+            item
+            for item in tool_definitions
+            if (item.get("function") or {}).get("name") not in _GROUP_GATED_TOOLS
+        ]
+        if len(kept) == len(tool_definitions):
+            return {"action": "continue"}
+
+        try:
+            self.ctx.logger.info(
+                "群 %s 不在白名单内，本轮不提供画图工具" % group_id
+            )
+        except Exception:
+            pass
+        return {
+            "action": "continue",
+            "modified_kwargs": {
+                **kwargs,
+                "session_id": session_id,
+                "tool_definitions": kept,
+            },
         }
 
     # ---------- 内部工具 ----------
@@ -698,6 +816,24 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         del kwargs
 
         try:
+            # 兜底：工具可能已通过 tool_search 留在上下文里，群聊权限在这里再拦一次
+            if stream_id:
+                gid = await self._session_group_id(str(stream_id))
+                if gid:
+                    wl = self._group_whitelist()
+                    if not self._allow_group():
+                        reason = "群聊默认不可用"
+                    elif wl and gid not in wl:
+                        reason = "这个群不在画图白名单里"
+                    else:
+                        reason = ""
+                    if reason:
+                        try:
+                            self.ctx.logger.info("群 %s 不可画图：%s" % (gid, reason))
+                        except Exception:
+                            pass
+                        return {"content": "%s，这次不画。" % reason, "status": "error"}
+
             pixel = self._resolve_pixel(size)
 
             optimized = self._optimize_svg(svg_code)

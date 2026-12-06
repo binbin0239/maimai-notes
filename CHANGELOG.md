@@ -1,5 +1,32 @@
 # 更新记录
 
+## 0.5.0 — 2026-12-06
+
+### 改 `allow_group` 会自动热重载，不用手动重启
+
+`chat_scope` 是静态装饰器参数，宿主更新配置时**只调 `on_config_update`、不重新导入模块**，
+所以之前改完开关不生效。现在插件在 `on_config_update` 里发现「期望值和生效值不一致」时，
+**自己调用 `ctx.component.reload_plugin()` 重载一次**（延时 1.5s，让配置更新 RPC 先返回）。
+
+manifest 新增能力 `component.reload_plugin`。
+
+实测（走配置页的 `PUT /plugins/config/{id}` 接口）：
+
+```
+[info] 麦麦笔记配置已更新 (scope=self, version=)
+[info] allow_group 需要从 private 变为 all，正在自动重载插件…
+[info] 麦麦笔记已卸载
+[info] 麦麦笔记已加载（可用字体 1 个，chat_scope=all）      ← 耗时约 2 秒
+...
+[info] allow_group 需要从 all 变为 private，正在自动重载插件…
+[info] 麦麦笔记已加载（可用字体 1 个，chat_scope=private）
+```
+
+两个方向都验证过，无需重启 MaiBot。
+
+> 之前那版（0.4.0）的做法是"检测到不一致就打 warning 让你重启"，现在改成自动重载了；
+> 重载失败时仍会打 warning 提示手动重启。
+
 ## 0.4.0 — 2026-12-06
 
 ### 画作归档 + 自动清理

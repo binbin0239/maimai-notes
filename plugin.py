@@ -97,7 +97,7 @@ class PluginSectionConfig(PluginConfigBase):
     __ui_order__ = 0
 
     enabled: bool = Field(default=True, description="是否启用插件")
-    config_version: str = Field(default="0.3.0", description="配置版本")
+    config_version: str = Field(default="0.4.0", description="配置版本")
     allow_group: bool = Field(
         default=False,
         description=(
@@ -132,6 +132,36 @@ class RenderSectionConfig(PluginConfigBase):
     )
 
 
+class ArchiveSectionConfig(PluginConfigBase):
+    """画作归档配置。
+
+    宿主的 `data/images` 只保留 14 天（`image_file_retention_days`），
+    且清理不看 `images.is_locked`。想留住她画过的东西，就得自己存一份。
+    """
+
+    __ui_label__ = "归档"
+    __ui_icon__ = "folder"
+    __ui_order__ = 2
+
+    enabled: bool = Field(default=True, description="是否把每次画好的图另存一份")
+    dir: str = Field(
+        default="~/maibot/data/maimai-notes/drawings",
+        description="归档目录。默认在宿主图片缓存之外，不受它的 14 天清理影响",
+    )
+    cleanup_enabled: bool = Field(
+        default=False,
+        description="是否自动清理旧图。默认关闭，关闭时归档只增不减",
+    )
+    max_days: int = Field(
+        default=30,
+        description="超过这个天数的旧图会被清理（仅在 cleanup_enabled=true 时生效）",
+    )
+    max_count: int = Field(
+        default=100,
+        description="最多保留多少张；超出时从最老的开始删（仅在 cleanup_enabled=true 时生效）",
+    )
+
+
 class FontSectionConfig(PluginConfigBase):
     """字体配置。
 
@@ -141,7 +171,7 @@ class FontSectionConfig(PluginConfigBase):
 
     __ui_label__ = "字体"
     __ui_icon__ = "text"
-    __ui_order__ = 2
+    __ui_order__ = 3
 
     extra_dirs: list[str] = Field(
         default_factory=list,
@@ -158,6 +188,7 @@ class MaiMaiNotesConfig(PluginConfigBase):
 
     plugin: PluginSectionConfig = Field(default_factory=PluginSectionConfig)
     render: RenderSectionConfig = Field(default_factory=RenderSectionConfig)
+    archive: ArchiveSectionConfig = Field(default_factory=ArchiveSectionConfig)
     font: FontSectionConfig = Field(default_factory=FontSectionConfig)
 
 
@@ -170,7 +201,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         """插件加载时执行。"""
         fonts = discover_fonts(self._extra_font_dirs())
         self.ctx.logger.info(
-            "麦麦笔记已加载（可用字体 %d 个）" % len(fonts)
+            "麦麦笔记已加载（可用字体 %d 个，chat_scope=%s）" % (len(fonts), _CHAT_SCOPE)
         )
 
     async def on_unload(self) -> None:
@@ -193,6 +224,15 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             self.ctx.logger.info(
                 "麦麦笔记配置已更新 (scope=%s, version=%s)" % (scope, version)
             )
+            # chat_scope 是静态装饰器参数，宿主更新配置时不会重新导入模块，
+            # 所以改 allow_group 后生效值不会变，这里明确提示需要重启。
+            want = "all" if bool(getattr(self.config.plugin, "allow_group", False)) else "private"
+            if want != _CHAT_SCOPE:
+                self.ctx.logger.warning(
+                    "allow_group 已改为 %s，但当前生效的 chat_scope 仍是 %s；"
+                    "该参数只在插件重新导入时生效，请重启 MaiBot"
+                    % (want, _CHAT_SCOPE)
+                )
         except Exception:
             pass
 
@@ -249,6 +289,121 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             target = default
 
         return max(lo, min(hi, target))
+
+    # ---------- 归档 ----------
+
+    def _archive_cfg(self) -> Any:
+        return getattr(self.config, "archive", None)
+
+    def _archive_dir(self) -> str:
+        cfg = self._archive_cfg()
+        raw = str(getattr(cfg, "dir", "") or "~/maibot/data/maimai-notes/drawings")
+        return os.path.expanduser(raw)
+
+    @staticmethod
+    def _slugify(text: str, limit: int = 24) -> str:
+        """把描述压成适合做文件名的短串。"""
+        cleaned = re.sub(r"[\s/\\:*?\"<>|]+", "_", (text or "").strip())
+        cleaned = cleaned.strip("._")
+        return cleaned[:limit] if cleaned else "drawing"
+
+    def _save_drawing(self, png_data: bytes, description: str) -> str | None:
+        """把画好的图另存一份到归档目录。
+
+        Args:
+            png_data: PNG 字节。
+            description: 模型给的描述，用来做文件名后缀。
+
+        Returns:
+            保存后的绝对路径；未启用或失败时返回 None（失败不影响出图）。
+        """
+        cfg = self._archive_cfg()
+        if cfg is None or not bool(getattr(cfg, "enabled", True)):
+            return None
+
+        try:
+            import datetime
+
+            directory = self._archive_dir()
+            os.makedirs(directory, exist_ok=True)
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            filename = "%s-%s.png" % (stamp, self._slugify(description))
+            path = os.path.join(directory, filename)
+            with open(path, "wb") as fh:
+                fh.write(png_data)
+            return path
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self.ctx.logger.warning("画作归档失败: %s" % exc)
+            except Exception:
+                pass
+            return None
+
+    def _cleanup_archive(self) -> dict[str, Any]:
+        """按配置清理旧画作（默认关闭）。
+
+        两条规则先到先算：超过 `max_days` 的删掉；剩下的若还多于 `max_count`，
+        再从最老的开始删。只处理本插件写入的 `*.png`。
+
+        Returns:
+            {"removed": n, "kept": n, "skipped": reason}
+        """
+        cfg = self._archive_cfg()
+        if cfg is None or not bool(getattr(cfg, "enabled", True)):
+            return {"removed": 0, "kept": 0, "skipped": "archive disabled"}
+        if not bool(getattr(cfg, "cleanup_enabled", False)):
+            return {"removed": 0, "kept": 0, "skipped": "cleanup disabled"}
+
+        try:
+            import datetime
+
+            directory = self._archive_dir()
+            if not os.path.isdir(directory):
+                return {"removed": 0, "kept": 0, "skipped": "no dir"}
+
+            entries: list[tuple[float, str]] = []
+            for name in os.listdir(directory):
+                if not name.lower().endswith(".png"):
+                    continue
+                full = os.path.join(directory, name)
+                if os.path.isfile(full):
+                    entries.append((os.path.getmtime(full), full))
+            entries.sort()  # 最老在前
+
+            max_days = max(1, int(getattr(cfg, "max_days", 30) or 30))
+            max_count = max(1, int(getattr(cfg, "max_count", 100) or 100))
+            cutoff = (datetime.datetime.now() - datetime.timedelta(days=max_days)).timestamp()
+
+            removed = 0
+            survivors: list[tuple[float, str]] = []
+            for mtime, full in entries:
+                if mtime < cutoff:
+                    try:
+                        os.remove(full)
+                        removed += 1
+                    except OSError:
+                        survivors.append((mtime, full))
+                else:
+                    survivors.append((mtime, full))
+
+            # 数量超限：从最老的开始删
+            overflow = len(survivors) - max_count
+            if overflow > 0:
+                for _mtime, full in survivors[:overflow]:
+                    try:
+                        os.remove(full)
+                        removed += 1
+                    except OSError:
+                        pass
+                survivors = survivors[overflow:]
+
+            return {"removed": removed, "kept": len(survivors)}
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self.ctx.logger.warning("画作清理失败: %s" % exc)
+            except Exception:
+                pass
+            return {"removed": 0, "kept": 0, "skipped": "error: %s" % exc}
 
     @staticmethod
     def _apply_max_pixel(svg_code: str, max_pixel: int) -> str:
@@ -393,6 +548,18 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             png_data = self._svg_to_png_bytes(optimized)
             image_b64 = base64.b64encode(png_data).decode("utf-8")
 
+            # 先归档（宿主的 data/images 只留 14 天），再按需清理旧图
+            saved_to = self._save_drawing(png_data, description)
+            cleanup = self._cleanup_archive()
+            if cleanup.get("removed"):
+                try:
+                    self.ctx.logger.info(
+                        "画作清理：删除 %s 张，保留 %s 张"
+                        % (cleanup["removed"], cleanup.get("kept"))
+                    )
+                except Exception:
+                    pass
+
             if stream_id:
                 await self.ctx.send.image(image_b64, stream_id)
                 return {
@@ -404,6 +571,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                     ) % pixel,
                     "status": "success",
                     "pixel": pixel,
+                    "saved_to": saved_to,
                     "svg_code": optimized,
                     "image_sent": True,
                 }
@@ -416,6 +584,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                 ),
                 "status": "success",
                 "pixel": pixel,
+                "saved_to": saved_to,
                 "svg_code": optimized,
                 "image_base64": image_b64,
                 "image_sent": False,

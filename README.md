@@ -145,7 +145,9 @@ cp -r maimai-notes <MaiBot 实例>/plugins/github_binbin0239_maimai-notes
 
 字体已随插件分发，**不需要额外准备**。
 
-需要 MaiBot `>= 1.4.0`、SDK `>= 2.19.0`、Python 3.10+（`resvg-py` 提供 abi3 wheel）。
+需要 MaiBot `>= 1.4.0`、SDK `>= 2.19.0`、**Python 3.12+**——这一条跟着宿主走：
+MaiBot 1.4.9 自己就要求 `Requires-Python >=3.12`，本插件也用 `tomllib`（3.11 起进标准库）。
+`resvg-py` 提供 abi3 wheel，Windows / macOS / Linux（含 arm64）都装了 GNU 预编译包，不用装 Rust。
 
 改 `plugin.py` 会触发热重载；改 `_manifest.json` 不会——需要重启。
 

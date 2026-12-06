@@ -61,6 +61,9 @@ def _resolve_chat_scope() -> str:
 
 _CHAT_SCOPE = _resolve_chat_scope()
 
+_PLUGIN_ID = "local.maimai-notes"
+_SELF_RELOAD_SCHEDULED = False
+
 
 def discover_fonts(extra_dirs: list[str] | None = None) -> list[str]:
     """扫描字体目录，返回字体文件绝对路径列表（按目录组合缓存）。
@@ -97,7 +100,7 @@ class PluginSectionConfig(PluginConfigBase):
     __ui_order__ = 0
 
     enabled: bool = Field(default=True, description="是否启用插件")
-    config_version: str = Field(default="0.4.0", description="配置版本")
+    config_version: str = Field(default="0.5.0", description="配置版本")
     allow_group: bool = Field(
         default=False,
         description=(
@@ -211,6 +214,38 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         except Exception:
             pass
 
+    async def _self_reload_for_scope(self) -> None:
+        """改完 allow_group 后自动重载自己，让新的 chat_scope 生效。
+
+        `chat_scope` 是静态装饰器参数，而宿主更新配置时只调 `on_config_update`、不重新导入模块，
+        所以这里主动请求重载一次。延时是为了让本次配置更新的 RPC 先正常返回。
+        """
+        global _SELF_RELOAD_SCHEDULED
+        if _SELF_RELOAD_SCHEDULED:
+            return
+        _SELF_RELOAD_SCHEDULED = True
+        try:
+            import asyncio
+
+            await asyncio.sleep(1.5)
+            ok = await self.ctx.component.reload_plugin(_PLUGIN_ID)
+            success = bool(ok.get("success")) if isinstance(ok, dict) else bool(ok)
+            if success:
+                self.ctx.logger.info("allow_group 变更，插件已自动重载")
+            else:
+                self.ctx.logger.warning(
+                    "allow_group 变更后自动重载未成功（%s），请手动重启 MaiBot" % ok
+                )
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self.ctx.logger.warning(
+                    "allow_group 变更后自动重载失败：%s；请手动重启 MaiBot" % exc
+                )
+            except Exception:
+                pass
+        finally:
+            _SELF_RELOAD_SCHEDULED = False
+
     async def on_config_update(
         self, scope: str, config_data: dict[str, Any], version: str
     ) -> None:
@@ -224,15 +259,15 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             self.ctx.logger.info(
                 "麦麦笔记配置已更新 (scope=%s, version=%s)" % (scope, version)
             )
-            # chat_scope 是静态装饰器参数，宿主更新配置时不会重新导入模块，
-            # 所以改 allow_group 后生效值不会变，这里明确提示需要重启。
+            # chat_scope 是静态装饰器参数，靠自动重载一次来同步
             want = "all" if bool(getattr(self.config.plugin, "allow_group", False)) else "private"
             if want != _CHAT_SCOPE:
-                self.ctx.logger.warning(
-                    "allow_group 已改为 %s，但当前生效的 chat_scope 仍是 %s；"
-                    "该参数只在插件重新导入时生效，请重启 MaiBot"
-                    % (want, _CHAT_SCOPE)
+                self.ctx.logger.info(
+                    "allow_group 需要从 %s 变为 %s，正在自动重载插件…" % (_CHAT_SCOPE, want)
                 )
+                import asyncio
+
+                asyncio.create_task(self._self_reload_for_scope())
         except Exception:
             pass
 

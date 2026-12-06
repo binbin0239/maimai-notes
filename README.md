@@ -45,14 +45,16 @@
 ```toml
 [archive]
 enabled = true            # 每次画好都另存一份
-dir = "~/maibot/data/maimai-notes/drawings"
-cleanup_enabled = true    # 默认开：按下面两条规则收敛
+dir = ""                  # 留空 = 宿主分配给本插件的数据目录下 drawings/（推荐）
+cleanup_enabled = false   # 默认关：只增不减
 max_days = 30             # 超过多少天删（需开启 cleanup）
 max_count = 100           # 最多留多少张，超出删最老（需开启 cleanup）
 ```
 
+- `dir` 留空时用 `<实例>/data/plugins/<插件ID>/drawings`，跟着实例走、跨平台；
+  想放到别处再填路径（支持 `~`）
 - 文件名 `YYYYMMDD-HHMMSS-<描述摘要>.png`，中文保留
-- 清理只处理 `*.png`，同目录其它文件不动；**默认开启**，想全留着就关掉 `cleanup_enabled`
+- 清理只动本插件生成的 `YYYYMMDD-HHMMSS-描述.png`，同目录别人的图片不碰
 - 归档失败不影响出图，`draw_svg` 返回值里有 `saved_to`
 
 ## 群聊：默认关闭 + 白名单
@@ -117,8 +119,6 @@ max_pixel     = 2560   # 上限
 | `font-family="monospace"` | 中文等宽 |
 | `font-weight="bold"` | 粗体 |
 
-> 字体族名填错**不会报错**，只是文字整段消失。插件启动时会检查一次，对不上就在日志里打 warning 并列出可用族名。
-
 查找优先级（**先找到的优先**）：`[font] extra_dirs` → `~/maibot/data/fonts` → **插件自带 `fonts/`** → 系统字体目录。
 用户自己放的字体优先于自带字体。
 
@@ -180,7 +180,7 @@ background_color = "#ffffff"
 
 [archive]
 enabled = true
-dir = "~/maibot/data/maimai-notes/drawings"
+dir = ""
 cleanup_enabled = false
 max_days = 30
 max_count = 100

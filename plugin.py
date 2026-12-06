@@ -30,7 +30,16 @@ DEFAULT_FONT_DIRS = (
     "/usr/share/fonts",
 )
 
+# 插件自带的字体目录（随插件一起安装，离线可用）。
+# 优先级低于用户自己的字体（extra_dirs、data/fonts），高于系统字体。
+BUNDLED_FONT_DIRNAME = "fonts"
+
 _FONT_CACHE: dict[tuple[str, ...], list[str]] = {}
+
+
+def _bundled_font_dir() -> str:
+    """插件自带字体目录的绝对路径。"""
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), BUNDLED_FONT_DIRNAME)
 
 
 def _resolve_chat_scope() -> str:
@@ -81,16 +90,20 @@ _GROUP_GATED_TOOLS = frozenset({"draw_svg"})
 def discover_fonts(extra_dirs: list[str] | None = None) -> list[str]:
     """扫描字体目录，返回字体文件绝对路径列表（按目录组合缓存）。
 
+    顺序即优先级：用户显式目录 -> 用户 data/fonts -> 插件自带 -> 其余用户目录 -> 系统目录。
+
     Args:
-        extra_dirs: 额外目录，排在默认目录之前。
+        extra_dirs: 额外目录，优先级最高。
 
     Returns:
         字体文件路径列表；没有任何字体时返回空列表。
     """
-    dirs = [os.path.expanduser(d) for d in (extra_dirs or [])] + [
-        os.path.expanduser(d) for d in DEFAULT_FONT_DIRS
-    ]
-    dirs = list(dict.fromkeys([d for d in dirs if d]))
+    user_dirs = [os.path.expanduser(d) for d in (extra_dirs or [])]
+    defaults = [os.path.expanduser(d) for d in DEFAULT_FONT_DIRS]
+    # 用户目录在前，插件自带字体插在用户目录之后、系统目录之前
+    head, tail = defaults[:1], defaults[1:]
+    bundled = [_bundled_font_dir()]
+    dirs = list(dict.fromkeys([d for d in (user_dirs + head + bundled + tail) if d]))
     key = tuple(dirs)
     if key in _FONT_CACHE:
         return _FONT_CACHE[key]
@@ -144,7 +157,7 @@ class PluginSectionConfig(PluginConfigBase):
     )
     config_version: str = setting(
         "配置版本",
-        default="0.6.1",
+        default="0.6.2",
         description="配置结构变更时更新。当前安装的插件版本见页面顶部。",
         json_schema_extra={"disabled": True},
     )
@@ -250,11 +263,11 @@ class ArchiveSectionConfig(PluginConfigBase):
 
 
 class FontSectionConfig(PluginConfigBase):
-    """渲染文字用的字体；机器缺字体时 SVG 里的文字会整段消失。"""
+    """渲染文字用的字体。插件自带四款，开箱可用中文。"""
 
     # 不少机器没有系统字体（fc-list 为空、/usr/share/fonts 不存在），
     # 渲染器解析不到默认字体族就只画图形、不画文字。
-    # 插件会扫描字体目录并显式传给渲染器，所以把 .ttf/.otf/.ttc 放进去即可。
+    # 插件自带 fonts/ 目录（随插件安装），也会扫描下面的用户目录，显式传给渲染器。
 
     __ui_label__ = "字体"
     __ui_icon__ = "text"
@@ -263,13 +276,28 @@ class FontSectionConfig(PluginConfigBase):
     extra_dirs: list[str] = setting(
         "额外字体目录",
         default_factory=list,
-        description="优先级高于内置默认目录（~/maibot/data/fonts、~/.local/share/fonts、/usr/share/fonts 等）。",
+        description=(
+            "优先级最高。插件已自带 Noto Sans SC（常规+粗体）、Noto Serif SC、DejaVu Sans Mono，"
+            "一般不用填；想换字体再往这里或 ~/maibot/data/fonts 放文件。"
+        ),
     )
     family: str = setting(
-        "默认字体族",
-        default="Noto Sans CJK SC",
-        description="SVG 没写 font-family 时用它兜底，sans-serif / serif / monospace 也映射到它。",
-        json_schema_extra={"placeholder": "Noto Sans CJK SC"},
+        "默认字体族（无衬线）",
+        default="Noto Sans SC",
+        description="SVG 没写 font-family 时用它兜底，font-family=\"sans-serif\" 也映射到它。",
+        json_schema_extra={"placeholder": "Noto Sans SC"},
+    )
+    serif_family: str = setting(
+        "衬线字体族",
+        default="Noto Serif SC",
+        description="SVG 里写 font-family=\"serif\" 时用这个，适合书卷气、正式场合的图。",
+        json_schema_extra={"placeholder": "Noto Serif SC"},
+    )
+    monospace_family: str = setting(
+        "等宽字体族",
+        default="DejaVu Sans Mono",
+        description="SVG 里写 font-family=\"monospace\" 时用这个，适合代码、数字对齐。",
+        json_schema_extra={"placeholder": "DejaVu Sans Mono"},
     )
 
 
@@ -520,23 +548,28 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
 
     def _font_family(self) -> str:
         font_cfg = getattr(self.config, "font", None)
-        return str(getattr(font_cfg, "family", "") or "Noto Sans CJK SC")
+        return str(getattr(font_cfg, "family", "") or "Noto Sans SC")
 
     def _font_kwargs(self) -> dict[str, Any]:
         """渲染器的字体参数。
 
+        三族分开映射，SVG 里写 `font-family="serif"` / `"monospace"` 就能换风格。
         没有字体文件时返回空字典（此时文字会被丢弃，但形状仍正常）。
         """
         files = discover_fonts(self._extra_font_dirs())
         if not files:
             return {}
-        family = self._font_family()
+
+        font_cfg = getattr(self.config, "font", None)
+        default_family = self._font_family()
+        serif = str(getattr(font_cfg, "serif_family", "") or "Noto Serif SC")
+        mono = str(getattr(font_cfg, "monospace_family", "") or "DejaVu Sans Mono")
         return {
             "font_files": files,
-            "font_family": family,
-            "sans_serif_family": family,
-            "serif_family": family,
-            "monospace_family": family,
+            "font_family": default_family,
+            "sans_serif_family": default_family,
+            "serif_family": serif,
+            "monospace_family": mono,
         }
 
     def _resolve_pixel(self, size: int | None) -> int:
@@ -775,6 +808,8 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             "适合草图、示意图、流程图、对比图、关系图这类「用图说清楚更省事」的场合。\n"
             "你自己写 SVG 代码（必须含 <svg> 根标签和 width/height），本工具渲染成 PNG 直接发到聊天，"
             "支持中文标注。\n"
+            "字体：不写就是无衬线黑体；写 font-family=\"serif\" 是宋体，\"monospace\" 是等宽；"
+            "font-weight=\"bold\" 有粗体。\n"
             "可传 size 指定长边像素（默认 1280；内容多、字多就调大）。"
             "不要把 SVG 源码贴给对方，也不要输出「/svg xxx」这类命令文本。"
         ),

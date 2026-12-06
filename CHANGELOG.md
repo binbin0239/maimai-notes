@@ -1,5 +1,40 @@
 # 更新记录
 
+## 0.6.2 — 2026-12-06
+
+### 随插件自带字体，开箱能画中文
+
+插件目录新增 `fonts/`，四款字体随插件安装，**不再需要手动往机器里放字体**：
+
+| 文件 | 字体族 | 大小 | 覆盖 |
+|---|---|---|---|
+| `NotoSansSC-Regular.ttf` | Noto Sans SC | 7.16 MB | CJK 基本区全量（21,844 字形） |
+| `NotoSansSC-Bold.ttf` | Noto Sans SC（粗体） | 2.35 MB | GB2312 |
+| `NotoSerifSC-Regular.ttf` | Noto Serif SC | 3.28 MB | GB2312 |
+| `DejaVuSansMono.ttf` | DejaVu Sans Mono | 0.32 MB | 拉丁 / 数字 |
+
+两套 Noto 是从**可变字体**实例化到固定字重后做子集化的结果（`fonttools`），
+许可证随字体放在 `fonts/LICENSE-*.txt`（SIL OFL 1.1 / Bitstream Vera）。
+
+### 三种字体风格可选
+
+字体族配置拆成三项，SVG 里直接用通用族名就能换风格：
+
+| SVG 写法 | 用到的字体 |
+|---|---|
+| 不写 / `font-family="sans-serif"` | Noto Sans SC（黑体） |
+| `font-family="serif"` | Noto Serif SC（宋体） |
+| `font-family="monospace"` | DejaVu Sans Mono（等宽） |
+| `font-weight="bold"` | Noto Sans SC Bold |
+
+字体查找优先级：`extra_dirs` → `~/maibot/data/fonts` → **插件自带 `fonts/`** → 系统字体目录。
+用户自己放的字体优先于自带字体。
+
+### 升级注意
+
+`[font] family` 的默认值从 `Noto Sans CJK SC` 改成 **`Noto Sans SC`**（自带字体的族名）。
+老配置若仍指向 `Noto Sans CJK SC`，需要改过来，否则默认字体找不到、文字会消失。
+
 ## 0.6.1 — 2026-12-06
 
 ### 群聊白名单

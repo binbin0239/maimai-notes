@@ -117,6 +117,8 @@ max_pixel     = 2560   # 上限
 | `font-family="monospace"` | 中文等宽 |
 | `font-weight="bold"` | 粗体 |
 
+> 字体族名填错**不会报错**，只是文字整段消失。插件启动时会检查一次，对不上就在日志里打 warning 并列出可用族名。
+
 查找优先级（**先找到的优先**）：`[font] extra_dirs` → `~/maibot/data/fonts` → **插件自带 `fonts/`** → 系统字体目录。
 用户自己放的字体优先于自带字体。
 

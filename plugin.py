@@ -92,97 +92,163 @@ def discover_fonts(extra_dirs: list[str] | None = None) -> list[str]:
     return _FONT_CACHE[key]
 
 
-class PluginSectionConfig(PluginConfigBase):
-    """插件基础配置。"""
+def setting(label: str, **kwargs: Any) -> Any:
+    """定义带中文标签的配置字段。
 
-    __ui_label__ = "插件"
+    配置页显示的标题取自 `json_schema_extra["label"]`（不填就显示原始字段名），
+    说明文字取自 `json_schema_extra["hint"]`。这里把 `description` 同时写进 hint，
+    这样文档和配置页只需要维护一份文案。
+
+    Args:
+        label: 配置页显示的中文名称。
+        **kwargs: 透传给 pydantic Field 的参数。
+
+    Returns:
+        pydantic FieldInfo。
+    """
+    extra = dict(kwargs.pop("json_schema_extra", {}) or {})
+    return Field(
+        json_schema_extra={
+            "label": label,
+            "hint": kwargs.get("description", ""),
+            **extra,
+        },
+        **kwargs,
+    )
+
+
+class PluginSectionConfig(PluginConfigBase):
+    """插件开关与群聊可见性。"""
+
+    __ui_label__ = "插件信息"
     __ui_icon__ = "package"
     __ui_order__ = 0
 
-    enabled: bool = Field(default=True, description="是否启用插件")
-    config_version: str = Field(default="0.5.0", description="配置版本")
-    allow_group: bool = Field(
+    enabled: bool = setting(
+        "启用插件",
+        default=True,
+        description="关闭后麦麦没有画图能力，工具也不会出现在她的工具列表里。",
+    )
+    config_version: str = setting(
+        "配置版本",
+        default="0.6.0",
+        description="配置结构变更时更新。当前安装的插件版本见页面顶部。",
+        json_schema_extra={"disabled": True},
+    )
+    allow_group: bool = setting(
+        "允许在群聊里画图",
         default=False,
         description=(
-            "是否允许在群聊里画图。默认关闭时工具对群聊完全不可见（只在私聊可见）。"
-            "改动后插件会自动重载；若没生效则重启 MaiBot。"
+            "关闭时只有私聊能用，群聊里模型完全看不到这个工具。"
+            "保存后插件会自动重载一次，约 2 秒生效。"
         ),
     )
 
 
 class RenderSectionConfig(PluginConfigBase):
-    """渲染配置。"""
+    """决定画出来的图有多大、用什么底色。"""
 
     __ui_label__ = "渲染"
     __ui_icon__ = "image"
     __ui_order__ = 1
 
-    default_pixel: int = Field(
+    default_pixel: int = setting(
+        "默认长边像素",
         default=1280,
-        description="默认长边像素。模型没指定大小时用这个值；宽高比由模型决定，长边会精确缩放到此值。",
+        ge=320,
+        le=4096,
+        description="麦麦没指定大小时用这个。宽高比由她写的 SVG 决定，长边缩放到此值。",
     )
-    min_pixel: int = Field(
+    min_pixel: int = setting(
+        "最小长边像素",
         default=320,
-        description="允许的最小长边。模型指定更小的会被抬到这个值。",
+        ge=64,
+        le=2048,
+        description="她指定得更小会被抬到这个值，避免图糊到看不清。",
     )
-    max_pixel: int = Field(
+    max_pixel: int = setting(
+        "最大长边像素",
         default=2560,
-        description="允许的最大长边。模型指定更大的会被压到这个值（防渲染过慢/图片过大）。",
+        ge=320,
+        le=4096,
+        description="她指定得更大会被压到这个值，防渲染过慢、图片过大。",
     )
-    background_enabled: bool = Field(default=True, description="是否填充默认背景色")
-    background_color: str = Field(
-        default="#ffffff", description="默认背景色（颜色名或十六进制）"
+    background_enabled: bool = setting(
+        "填充背景色",
+        default=True,
+        description="关闭时透明背景，适合图标；开着更好读。",
+    )
+    background_color: str = setting(
+        "背景色",
+        default="#ffffff",
+        description="颜色名或十六进制，例如 #ffffff、#f7f7f7。",
+        json_schema_extra={"placeholder": "#ffffff"},
     )
 
 
 class ArchiveSectionConfig(PluginConfigBase):
-    """画作归档配置。
+    """把画好的图另存一份，不受宿主 14 天清理影响。"""
 
-    宿主的 `data/images` 只保留 14 天（`image_file_retention_days`），
-    且清理不看 `images.is_locked`。想留住她画过的东西，就得自己存一份。
-    """
+    # 宿主的 data/images 只保留 14 天（image_file_retention_days），
+    # 且清理逻辑不看 images.is_locked；想让她记得画过什么就得自己存。
 
-    __ui_label__ = "归档"
+    __ui_label__ = "画作归档"
     __ui_icon__ = "folder"
     __ui_order__ = 2
 
-    enabled: bool = Field(default=True, description="是否把每次画好的图另存一份")
-    dir: str = Field(
+    enabled: bool = setting(
+        "保存画作",
+        default=True,
+        description="每次画好都另存一份。关闭后只发图不留档。",
+    )
+    dir: str = setting(
+        "归档目录",
         default="~/maibot/data/maimai-notes/drawings",
-        description="归档目录。默认在宿主图片缓存之外，不受它的 14 天清理影响",
+        description="默认在宿主图片缓存之外，不受它的 14 天清理影响。",
+        json_schema_extra={"placeholder": "~/maibot/data/maimai-notes/drawings"},
     )
-    cleanup_enabled: bool = Field(
+    cleanup_enabled: bool = setting(
+        "自动清理旧画",
         default=False,
-        description="是否自动清理旧图。默认关闭，关闭时归档只增不减",
+        description="默认关闭，关闭时归档只增不减。开启后按下面两条规则清理。",
     )
-    max_days: int = Field(
+    max_days: int = setting(
+        "保留天数",
         default=30,
-        description="超过这个天数的旧图会被清理（仅在 cleanup_enabled=true 时生效）",
+        ge=1,
+        le=3650,
+        description="超过这么多天的旧图会被删（需开启「自动清理旧画」）。",
     )
-    max_count: int = Field(
+    max_count: int = setting(
+        "最多保留张数",
         default=100,
-        description="最多保留多少张；超出时从最老的开始删（仅在 cleanup_enabled=true 时生效）",
+        ge=1,
+        le=10000,
+        description="超出时从最老的开始删（需开启「自动清理旧画」）。",
     )
 
 
 class FontSectionConfig(PluginConfigBase):
-    """字体配置。
+    """渲染文字用的字体；机器缺字体时 SVG 里的文字会整段消失。"""
 
-    机器上有系统字体时可留空；没有系统字体时，把字体文件放进这些目录即可，
-    插件会把它们显式交给渲染器（否则文字会整段丢失）。
-    """
+    # 不少机器没有系统字体（fc-list 为空、/usr/share/fonts 不存在），
+    # 渲染器解析不到默认字体族就只画图形、不画文字。
+    # 插件会扫描字体目录并显式传给渲染器，所以把 .ttf/.otf/.ttc 放进去即可。
 
     __ui_label__ = "字体"
     __ui_icon__ = "text"
     __ui_order__ = 3
 
-    extra_dirs: list[str] = Field(
+    extra_dirs: list[str] = setting(
+        "额外字体目录",
         default_factory=list,
-        description="额外的字体目录，优先级高于内置默认目录（~/maibot/data/fonts 等）",
+        description="优先级高于内置默认目录（~/maibot/data/fonts、~/.local/share/fonts、/usr/share/fonts 等）。",
     )
-    family: str = Field(
+    family: str = setting(
+        "默认字体族",
         default="Noto Sans CJK SC",
-        description="默认字体族名。会同时用作 font-family 缺失时的兜底，以及 sans-serif/serif/monospace 的映射",
+        description="SVG 没写 font-family 时用它兜底，sans-serif / serif / monospace 也映射到它。",
+        json_schema_extra={"placeholder": "Noto Sans CJK SC"},
     )
 
 

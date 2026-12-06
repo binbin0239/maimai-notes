@@ -5,7 +5,7 @@
 enabled = true
 # 是否允许在群聊里画图。默认关闭时工具对群聊完全不可见（只在私聊可见）
 allow_group = false
-config_version = "0.3.0"
+config_version = "0.4.0"
 
 [render]
 # 模型没指定 size 时用的长边像素
@@ -17,6 +17,18 @@ max_pixel = 2560
 # 是否填充背景色
 background_enabled = true
 background_color = "#ffffff"
+
+[archive]
+# 是否把每张画另存一份（宿主 data/images 只留 14 天）
+enabled = true
+# 归档目录，默认在宿主图片缓存之外
+dir = "~/maibot/data/maimai-notes/drawings"
+# 是否自动清理旧图；默认关闭，关闭时只增不减
+cleanup_enabled = false
+# 超过这个天数就删（需 cleanup_enabled = true）
+max_days = 30
+# 最多保留张数，超出从最老的删（需 cleanup_enabled = true）
+max_count = 100
 
 [font]
 # 额外的字体目录，优先级高于内置默认目录

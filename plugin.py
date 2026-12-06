@@ -860,6 +860,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             "支持中文。\n"
             "字体：不写是无衬线黑体；font-family=\"serif\" 是宋体，\"monospace\" 是中文等宽；"
             "font-weight=\"bold\" 有粗体。\n"
+            "符号用 ✓ ★ → ● ⚠ 这类（能渲染）；✅ 🎉 😀 这类彩色 emoji 渲染不出来，别用。\n"
             "可传 size 指定长边像素（默认 1280；内容多、字多就调大）。"
             "不要把 SVG 源码贴给对方，也不要输出「/svg xxx」这类命令文本。"
         ),

@@ -4,12 +4,28 @@
 
 | 文件 | 字体族 | 大小 | 覆盖范围 |
 |---|---|---|---|
-| `NotoSansSC-Regular.ttf` | Noto Sans SC | 7.2 MB | CJK 基本区（U+4E00–U+9FFF）全量 + ASCII + 常用标点，21,844 字形 |
-| `NotoSansSC-Bold.ttf` | Noto Sans SC | 2.4 MB | GB2312 + 常用标点 |
-| `NotoSerifSC-Regular.ttf` | Noto Serif SC | 3.3 MB | GB2312 + 常用标点 |
-| `NotoSansMonoCJKsc-Regular.otf` | Noto Sans Mono CJK SC | 2.8 MB | GB2312 + ASCII + 制表符（**中文也是等宽**） |
+| `NotoSansSC-Regular.ttf` | Noto Sans SC | 7.4 MB | CJK 基本区（U+4E00–U+9FFF）全量 + 符号区，23,011 字形 |
+| `NotoSansSC-Bold.ttf` | Noto Sans SC | 2.4 MB | GB2312 + 符号区 |
+| `NotoSerifSC-Regular.ttf` | Noto Serif SC | 3.3 MB | GB2312 + 符号区 |
+| `NotoSansMonoCJKsc-Regular.otf` | Noto Sans Mono CJK SC | 2.9 MB | GB2312 + 符号区（**中文也是等宽**） |
 
-合计约 15.6 MB。
+合计约 16 MB。
+
+**符号区包含**（这几段是 2026-12-06 补的，之前漏了会渲染成豆腐块）：
+
+| 区段 | 内容 |
+|---|---|
+| U+2190–21FF | 箭头 `→ ← ↑ ↓` |
+| U+2200–22FF | 数学 `≤ ≥ ≠ ± × ÷` |
+| U+2460–24FF / U+2776–2793 | 带圈数字字母 `① ② ③` |
+| U+2500–257F | 制表符 `│ ─ ┌ ┐ └ ┘ ├ ┤` |
+| U+25A0–25FF | 几何 `● ○ ■ □ ▲ △ ◆ ◇` |
+| U+2600–26FF | 杂项符号 `★ ☆ ♥ ♠ ♣ ⚠` |
+| U+2700–27BF | 装饰符 `✓` 等 |
+| U+FE10–FE1F / U+FE30–FE4F | 竖排标点、CJK 兼容形式 |
+
+**彩色 emoji 不在里面**（`✅ 🎉 😀` 这些在 Noto Sans CJK 源字体里就没有），
+要 emoji 得另配 Noto Emoji，本插件没带 —— 工具描述里已经提示模型改用 `✓ ★ →`。
 
 ## 怎么来的
 

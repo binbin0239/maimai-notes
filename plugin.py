@@ -376,7 +376,32 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             "麦麦笔记已加载（可用字体 %d 个，chat_scope=%s）" % (len(fonts), _CHAT_SCOPE)
         )
         self._check_font_families(fonts)
+        self._check_config_readable()
         await self._check_group_capability()
+
+    def _check_config_readable(self) -> None:
+        """确认导入期能读到 config.toml。
+
+        `_CHAT_SCOPE` 和 `_SIZE_DESC` 都是导入期从 `config.toml` 算出来的；读失败会静默退回
+        内置默认值（private、1280/320/2560），界面上看不出区别，但群里可能突然不能用、
+        描述里的尺寸数字也和实际配置对不上。这里补一条提示，免得又变成"查不到线索"。
+        """
+        try:
+            import tomllib
+
+            cfg_path = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "config.toml"
+            )
+            with open(cfg_path, "rb") as fh:
+                tomllib.load(fh)
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self.ctx.logger.warning(
+                    "导入期读不到 config.toml（%s）：chat_scope 与尺寸说明已退回内置默认值，"
+                    "可能与实际配置不一致；保存一次插件配置会自动重载修正。" % exc
+                )
+            except Exception:
+                pass
 
     async def _check_group_capability(self) -> None:
         """启动时确认能否读到群聊会话。
@@ -441,8 +466,12 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                         "、".join(sorted(BUNDLED_FAMILIES)),
                     )
                 )
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            # 自检本身出问题不该影响出图，但也不能一声不响
+            try:
+                self.ctx.logger.warning("字体族自检失败：%s" % exc)
+            except Exception:
+                pass
 
     async def on_unload(self) -> None:
         """插件卸载时执行。"""
@@ -519,8 +548,12 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                 import asyncio
 
                 asyncio.create_task(self._self_reload_for_config())
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            # 这里吞异常会让"配置改了没生效"变得毫无线索（前面那句"配置已更新"已经打出去了）
+            try:
+                self.ctx.logger.warning("配置更新处理失败：%s" % exc)
+            except Exception:
+                pass
 
     # ---------- Hook：修正回复层的时序误判 ----------
 
@@ -853,13 +886,18 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             # 数量超限：从最老的开始删
             overflow = len(survivors) - max_count
             if overflow > 0:
-                for _mtime, full in survivors[:overflow]:
-                    try:
-                        os.remove(full)
-                        removed += 1
-                    except OSError:
-                        pass
-                survivors = survivors[overflow:]
+                remaining: list[tuple[float, str]] = []
+                for index, item in enumerate(survivors):
+                    if index < overflow:
+                        try:
+                            os.remove(item[1])
+                            removed += 1
+                            continue
+                        except OSError:
+                            # 删不掉就留在幸存者里，否则 kept 会少报（和按天数删那段保持一致）
+                            pass
+                    remaining.append(item)
+                survivors = remaining
 
             return {"removed": removed, "kept": len(survivors)}
         except Exception as exc:  # noqa: BLE001

@@ -3,7 +3,9 @@
 
 [plugin]
 enabled = true
-config_version = "0.2.0"
+# 是否允许在群聊里画图。默认关闭时工具对群聊完全不可见（只在私聊可见）
+allow_group = false
+config_version = "0.3.0"
 
 [render]
 # 模型没指定 size 时用的长边像素
@@ -11,7 +13,7 @@ default_pixel = 1280
 # 允许的最小长边（模型指定更小的会被抬上来）
 min_pixel = 320
 # 允许的最大长边（模型指定更大的会被压下来）
-max_pixel = 2048
+max_pixel = 2560
 # 是否填充背景色
 background_enabled = true
 background_color = "#ffffff"

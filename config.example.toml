@@ -1,0 +1,26 @@
+# 麦麦笔记配置示例
+# 复制为 config.toml 后按需修改（插件首次加载会自己生成一份，这个文件只作参考）
+
+[plugin]
+enabled = true
+config_version = "0.2.0"
+
+[render]
+# 模型没指定 size 时用的长边像素
+default_pixel = 1280
+# 允许的最小长边（模型指定更小的会被抬上来）
+min_pixel = 320
+# 允许的最大长边（模型指定更大的会被压下来）
+max_pixel = 2048
+# 是否填充背景色
+background_enabled = true
+background_color = "#ffffff"
+
+[font]
+# 额外的字体目录，优先级高于内置默认目录
+# （默认会扫 ~/maibot/data/fonts、~/.local/share/fonts、~/.fonts、
+#   /usr/local/share/fonts、/usr/share/fonts）
+extra_dirs = []
+# 默认字体族。会同时作为 font-family 缺失时的兜底，
+# 以及 sans-serif / serif / monospace 的映射目标
+family = "Noto Sans CJK SC"

@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# 插件运行时生成
+config.toml
+*.bak
+*.bak-*
+.DS_Store
+Thumbs.db

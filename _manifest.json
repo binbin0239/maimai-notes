@@ -1,0 +1,44 @@
+{
+    "manifest_version": 2,
+    "id": "local.maimai-notes",
+    "version": "0.2.0",
+    "name": "麦麦笔记",
+    "description": "让麦麦把自己的想法落成看得见的东西。当前提供画图能力（简笔画、示意图、流程图）；文档能力后续加入。",
+    "author": {
+        "name": "maimai-notes contributors",
+        "url": "https://github.com/binbin0239"
+    },
+    "license": "MIT",
+    "urls": {
+        "repository": "https://github.com/binbin0239/maimai-notes"
+    },
+    "host_application": {
+        "min_version": "1.4.0",
+        "max_version": "1.4.99"
+    },
+    "sdk": {
+        "min_version": "2.19.0",
+        "max_version": "2.99.99"
+    },
+    "dependencies": [
+        {
+            "type": "python_package",
+            "name": "resvg-py",
+            "version_spec": ">=0.4.0"
+        }
+    ],
+    "plugin_type": "tool",
+    "display": {
+        "icon": {
+            "type": "emoji",
+            "value": "📝"
+        }
+    },
+    "capabilities": [
+        "send.text",
+        "send.image"
+    ],
+    "i18n": {
+        "default_locale": "zh-CN"
+    }
+}

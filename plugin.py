@@ -411,7 +411,10 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         2026-12-07 就因为这个栽过一次，所以这里启动时验一次、把结论写进日志。
         """
         try:
-            result = await self.ctx.chat.get_group_streams()
+            import asyncio
+
+            # 有超时上限：这只是自检，不该让插件加载卡在 RPC 上（默认超时 30 秒）
+            result = await asyncio.wait_for(self.ctx.chat.get_group_streams(), timeout=5)
             streams = self._streams_of(result)
             self.ctx.logger.info(
                 "群号解析可用（群聊会话 %d 个），群白名单可以生效" % len(streams)

@@ -1,5 +1,52 @@
 # 更新记录
 
+## 0.6.1 — 2026-12-06
+
+### 群聊白名单
+
+新增 `[plugin] group_whitelist`（默认空数组）。语义分两层：
+
+| 配置 | 效果 |
+|---|---|
+| `allow_group = false` | **总开关关**：群聊里完全看不到这个工具 |
+| `allow_group = true` + `group_whitelist = []` | 所有群都能用 |
+| `allow_group = true` + 白名单非空 | **只有白名单里的群能用** |
+
+实现方式：
+- `chat_scope` 仍由 `allow_group` 决定（`all` / `private`）
+- 白名单靠 `maisaka.planner.before_request` 钩子：不在白名单的群，本轮直接把画图工具
+  从 `tool_definitions` 里摘掉，模型根本看不到
+- 兜底：工具万一已经通过 `tool_search` 留在上下文里，`draw_svg` 里再拦一次并返回错误
+- 会话→群号解析走 `ctx.chat.get_group_streams()`，结果缓存 5 分钟
+
+`_GROUP_GATED_TOOLS` 集合目前只有 `draw_svg`；将来加文档类工具时把名字加进去，
+就自动沿用同一套群聊白名单。
+
+### 修复：发图后说「又画？」
+
+`draw_svg` 成功发图后记一个 `会话 -> 时刻` 标记，在 `maisaka.replyer.before_request`
+钩子里往 `extra_prompt` 追加「本轮已发图，那张图就是对这句话的回答，不要说『又画』」
+（标记用完即清，180 秒 TTL）。
+
+宿主的 Replyer 是独立一次模型调用，历史里已有刚发的图、用户消息又被标成「现在引起你注意」，
+模型会读成「图是之前给的 → 他现在又要一张」。参考 `ilworkcn_maiweave` 的做法
+（它在 `planner.after_response` 里更激进：发图后直接删掉 `reply` 调用）。
+
+## 0.6.0（市场提交版） — 2026-12-06
+
+### 插件 ID 改为市场规范格式
+
+- `id`：`local.maimai-notes` → **`github.binbin0239.maimai-notes`**
+  （插件中心要求 `github.username.plugin-name` 形式，避免与其他人的 `local.*` 撞车）
+- 配置补 `i18n.supported_locales: ["zh-CN"]`（manifest v2 必需字段的完整形式）
+- 好友机部署目录同步改名为 `github_binbin0239_maimai-notes`，配置一并迁移，重载后正常
+- `plugin.py` 里自热重载用的 `_PLUGIN_ID` 常量同步更新
+
+### 已发布 Release
+
+`v0.6.0`：<https://github.com/binbin0239/maimai-notes/releases/tag/v0.6.0>
+（插件中心要求提交前至少有一个已发布 Release）
+
 ## 0.6.0 — 2026-12-06
 
 ### 配置页中文化

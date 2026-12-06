@@ -974,6 +974,22 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             return None
 
     @classmethod
+    def _svg_has_size(cls, svg_code: str) -> bool:
+        """SVG 里有没有任何能定尺寸的信息（width / height / viewBox）。
+
+        三个都没有时 resvg 会按默认 100×100 渲染，`size` 参数不起作用——
+        图会莫名其妙地很小，所以调用方要据此给一句提示。
+        """
+        tag_match = re.search(r"<svg\b([^>]*)>", svg_code, flags=re.IGNORECASE)
+        if tag_match is None:
+            return False
+        attrs_text = tag_match.group(1)
+        return any(
+            cls._attr_span(attrs_text, name) is not None
+            for name in ("width", "height", "viewBox")
+        )
+
+    @classmethod
     def _apply_max_pixel(cls, svg_code: str, max_pixel: int) -> str:
         """把 SVG 输出尺寸等比缩放到长边等于 max_pixel。
 
@@ -1177,6 +1193,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             pixel = self._resolve_pixel(size)
 
             optimized = self._optimize_svg(svg_code)
+            has_size = self._svg_has_size(optimized)
             optimized = self._apply_max_pixel(optimized, pixel)
 
             png_data = self._svg_to_png_bytes(optimized)
@@ -1199,8 +1216,16 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                 import time as _time
 
                 _RECENT_DRAWS[str(stream_id)] = _time.monotonic()
+                # 没写尺寸时 resvg 按默认 100×100 渲染，size 参数等于白给；说一句免得她不知道为什么图小
+                size_note = (
+                    ""
+                    if has_size
+                    else "⚠️ 这张 SVG 没写 width/height/viewBox，只能按默认 100×100 渲染，"
+                    "size 没生效。下次记得在 <svg> 上带尺寸。\n"
+                )
                 return {
-                    "content": (
+                    "content": size_note
+                    + (
                         "✅ 已画好并直接发到聊天里（长边 %dpx）。\n"
                         "这张图就是**对方这次要求的回答**：顺序是「对方提出要图 → 你现在发出了这张图」，"
                         "请求已经完成，不用再做任何事。\n"
@@ -1211,7 +1236,8 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
                         "「对方又要求再画一张」或「这是之前给的旧图」；"
                         "不要说「又画」「刚不是给过」这类话。\n"
                         "4. 说「画」不要说「生成」。"
-                    ) % pixel,
+                    )
+                    % pixel,
                     "status": "success",
                     "pixel": pixel,
                     "saved_to": saved_to,

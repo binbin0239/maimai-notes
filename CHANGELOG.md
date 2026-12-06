@@ -11,10 +11,13 @@
 | `NotoSansSC-Regular.ttf` | Noto Sans SC | 7.16 MB | CJK 基本区全量（21,844 字形） |
 | `NotoSansSC-Bold.ttf` | Noto Sans SC（粗体） | 2.35 MB | GB2312 |
 | `NotoSerifSC-Regular.ttf` | Noto Serif SC | 3.28 MB | GB2312 |
-| `DejaVuSansMono.ttf` | DejaVu Sans Mono | 0.32 MB | 拉丁 / 数字 |
+| `NotoSansMonoCJKsc-Regular.otf` | Noto Sans Mono CJK SC | 2.82 MB | GB2312 + 制表符，**中文等宽** |
 
-两套 Noto 是从**可变字体**实例化到固定字重后做子集化的结果（`fonttools`），
-许可证随字体放在 `fonts/LICENSE-*.txt`（SIL OFL 1.1 / Bitstream Vera）。
+三套 Noto 都是从**源字体**实例化到固定字重 + 子集化的结果（`fonttools`），
+41+ MB 的源文件压到 15.6 MB。许可证随字体放在 `fonts/LICENSE-*.txt`（SIL OFL 1.1）。
+
+> 等宽最初用的是 DejaVu Sans Mono（0.3 MB），但它没有中文字形，
+> `monospace` 里的中文会回退到黑体、字重和拉丁字母不一致。改用 Noto Sans Mono CJK SC。
 
 ### 三种字体风格可选
 
@@ -24,7 +27,7 @@
 |---|---|
 | 不写 / `font-family="sans-serif"` | Noto Sans SC（黑体） |
 | `font-family="serif"` | Noto Serif SC（宋体） |
-| `font-family="monospace"` | DejaVu Sans Mono（等宽） |
+| `font-family="monospace"` | Noto Sans Mono CJK SC（中文等宽） |
 | `font-weight="bold"` | Noto Sans SC Bold |
 
 字体查找优先级：`extra_dirs` → `~/maibot/data/fonts` → **插件自带 `fonts/`** → 系统字体目录。

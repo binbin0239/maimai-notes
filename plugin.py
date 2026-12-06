@@ -277,7 +277,7 @@ class FontSectionConfig(PluginConfigBase):
         "额外字体目录",
         default_factory=list,
         description=(
-            "优先级最高。插件已自带 Noto Sans SC（常规+粗体）、Noto Serif SC、DejaVu Sans Mono，"
+            "优先级最高。插件已自带 Noto Sans SC（常规+粗体）、Noto Serif SC、Noto Sans Mono CJK SC，"
             "一般不用填；想换字体再往这里或 ~/maibot/data/fonts 放文件。"
         ),
     )
@@ -295,9 +295,9 @@ class FontSectionConfig(PluginConfigBase):
     )
     monospace_family: str = setting(
         "等宽字体族",
-        default="DejaVu Sans Mono",
+        default="Noto Sans Mono CJK SC",
         description="SVG 里写 font-family=\"monospace\" 时用这个，适合代码、数字对齐。",
-        json_schema_extra={"placeholder": "DejaVu Sans Mono"},
+        json_schema_extra={"placeholder": "Noto Sans Mono CJK SC"},
     )
 
 
@@ -563,7 +563,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         font_cfg = getattr(self.config, "font", None)
         default_family = self._font_family()
         serif = str(getattr(font_cfg, "serif_family", "") or "Noto Serif SC")
-        mono = str(getattr(font_cfg, "monospace_family", "") or "DejaVu Sans Mono")
+        mono = str(getattr(font_cfg, "monospace_family", "") or "Noto Sans Mono CJK SC")
         return {
             "font_files": files,
             "font_family": default_family,

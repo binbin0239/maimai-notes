@@ -111,9 +111,9 @@ max_pixel     = 2560   # 上限（v0.3.0 从 2048 提到 2560）
 | `NotoSansSC-Regular.ttf` | Noto Sans SC | 7.16 MB | CJK 基本区全量（21,844 字形） |
 | `NotoSansSC-Bold.ttf` | Noto Sans SC（粗体） | 2.35 MB | GB2312 |
 | `NotoSerifSC-Regular.ttf` | Noto Serif SC | 3.28 MB | GB2312 |
-| `DejaVuSansMono.ttf` | DejaVu Sans Mono | 0.32 MB | 拉丁 / 数字 |
+| `NotoSansMonoCJKsc-Regular.otf` | Noto Sans Mono CJK SC | 2.82 MB | GB2312，**中文等宽** |
 
-两套 Noto 用 `fonttools` 从可变字体实例化到固定字重后子集化。许可证在 `fonts/LICENSE-*.txt`。
+三套 Noto 用 `fonttools` 实例化 + 子集化（源文件 41+ MB → 15.6 MB）。许可证在 `fonts/LICENSE-*.txt`。
 
 **SVG 里三种风格可直接用**：
 
@@ -121,7 +121,7 @@ max_pixel     = 2560   # 上限（v0.3.0 从 2048 提到 2560）
 |---|---|
 | 不写 / `font-family="sans-serif"` | 黑体（Noto Sans SC） |
 | `font-family="serif"` | 宋体（Noto Serif SC） |
-| `font-family="monospace"` | 等宽（DejaVu Sans Mono） |
+| `font-family="monospace"` | 中文等宽（Noto Sans Mono CJK SC） |
 | `font-weight="bold"` | 粗体（Noto Sans SC Bold） |
 
 插件启动时会扫描这些目录（按顺序，**先找到的优先**）：

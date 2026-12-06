@@ -1,7 +1,7 @@
 {
     "manifest_version": 2,
     "id": "local.maimai-notes",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "name": "麦麦笔记",
     "description": "让麦麦把自己的想法落成看得见的东西。当前提供画图能力（简笔画、示意图、流程图）；文档能力后续加入。",
     "author": {

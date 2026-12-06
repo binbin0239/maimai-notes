@@ -23,8 +23,8 @@ background_color = "#ffffff"
 enabled = true
 # 归档目录，默认在宿主图片缓存之外
 dir = "~/maibot/data/maimai-notes/drawings"
-# 是否自动清理旧图；默认关闭，关闭时只增不减
-cleanup_enabled = false
+# 是否自动清理旧图；默认开启，按 max_days / max_count 收敛
+cleanup_enabled = true
 # 超过这个天数就删（需 cleanup_enabled = true）
 max_days = 30
 # 最多保留张数，超出从最老的删（需 cleanup_enabled = true）

@@ -22,6 +22,23 @@
 - 宽高比由 SVG 的 `width`/`height` 决定
 - 尺寸可选，见下一节
 
+## 画作归档与清理
+
+宿主的 `data/images` **只保留 14 天**（`image_file_retention_days = 14`），而且清理逻辑**不看 `images.is_locked`**。所以插件自己存一份：
+
+```toml
+[archive]
+enabled = true            # 每次画好都另存一份
+dir = "~/maibot/data/maimai-notes/drawings"
+cleanup_enabled = false   # 默认关：只增不减
+max_days = 30             # 超过多少天删（需开启 cleanup）
+max_count = 100           # 最多留多少张，超出删最老（需开启 cleanup）
+```
+
+- 文件名 `YYYYMMDD-HHMMSS-<描述摘要>.png`，中文保留
+- 清理只处理 `*.png`，同目录其它文件不动
+- 归档失败不影响出图，`draw_svg` 返回值里有 `saved_to`
+
 ## 群聊默认关闭
 
 ```toml
@@ -31,7 +48,7 @@ allow_group = false   # 默认关
 
 关闭时工具声明 `chat_scope="private"`，**群聊里模型完全看不到这个工具**（不是调用后拒绝，是压根不出现）。
 
-实现要点：宿主的 `chat_scope` 是静态装饰器参数，但插件重载时模块会重新导入，所以改为**导入期读一次 `config.toml`** 再决定。改配置触发重载即可切换。
+实现要点：宿主的 `chat_scope` 是静态装饰器参数，但插件重载时模块会重新导入，所以改为**导入期读一次 `config.toml`** 再决定。而宿主更新配置时只调 `on_config_update`、不重新导入模块，**因此改这个开关必须重启 MaiBot**。插件会自诊断并在不一致时打 warning。
 
 ## 尺寸
 

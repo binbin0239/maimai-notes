@@ -101,14 +101,14 @@ max_pixel     = 2560   # 上限
 多数服务器/容器里**没有任何系统字体**，而 SVG 渲染器在 `font-family` 缺失时需要默认字体族，
 缺了就整段丢字——图形正常、文字全空。所以本插件自带了字体：
 
-| 文件 | 字体族 | 大小 | 覆盖 |
+| 文件 | 字体族 | 大小 | 字形数 |
 |---|---|---|---|
-| `NotoSansSC-Regular.ttf` | Noto Sans SC | 7.2 MB | CJK 基本区全量（21,844 字形） |
-| `NotoSansSC-Bold.ttf` | Noto Sans SC（粗体） | 2.4 MB | GB2312 |
-| `NotoSerifSC-Regular.ttf` | Noto Serif SC | 3.3 MB | GB2312 |
-| `NotoSansMonoCJKsc-Regular.otf` | Noto Sans Mono CJK SC | 2.8 MB | GB2312，**中文等宽** |
+| `NotoSansSC-Regular.ttf` | Noto Sans SC | 7.41 MiB | 23,011（含 CJK 基本区全量与常用符号） |
+| `NotoSansSC-Bold.ttf` | Noto Sans SC（粗体） | 2.41 MiB | 8,799 |
+| `NotoSerifSC-Regular.ttf` | Noto Serif SC | 3.33 MiB | 8,797 |
+| `NotoSansMonoCJKsc-Regular.otf` | Noto Sans Mono CJK SC | 2.85 MiB | 14,601，**中文等宽** |
 
-源字体用 `fonttools` 实例化 + 子集化，41+ MB 压到 15.6 MB。许可证在 `fonts/LICENSE-*.txt`（SIL OFL 1.1）。
+源字体用 `fonttools` 实例化 + 子集化，41+ MB 压到 **16.0 MiB**。许可证在 `fonts/LICENSE-*.txt`（SIL OFL 1.1）。
 
 **SVG 里三种风格直接用**：
 
@@ -119,7 +119,8 @@ max_pixel     = 2560   # 上限
 | `font-family="monospace"` | 中文等宽 |
 | `font-weight="bold"` | 粗体 |
 
-查找优先级（**先找到的优先**）：`[font] extra_dirs` → `~/maibot/data/fonts` → **插件自带 `fonts/`** → 系统字体目录。
+查找优先级（**先找到的优先**）：`[font] extra_dirs` → 插件数据目录下的 `fonts/` →
+`~/maibot/data/fonts` → **插件自带 `fonts/`** → `~/.local/share/fonts`、`~/.fonts`、系统字体目录。
 用户自己放的字体优先于自带字体。
 
 ## 工具可见性：按需检索

@@ -22,13 +22,24 @@
 - 宽高比由 SVG 的 `width`/`height` 决定
 - 尺寸可选，见下一节
 
+## 群聊默认关闭
+
+```toml
+[plugin]
+allow_group = false   # 默认关
+```
+
+关闭时工具声明 `chat_scope="private"`，**群聊里模型完全看不到这个工具**（不是调用后拒绝，是压根不出现）。
+
+实现要点：宿主的 `chat_scope` 是静态装饰器参数，但插件重载时模块会重新导入，所以改为**导入期读一次 `config.toml`** 再决定。改配置触发重载即可切换。
+
 ## 尺寸
 
 ```toml
 [render]
 default_pixel = 1280   # 没指定时用这个（长边像素）
 min_pixel     = 320    # 下限
-max_pixel     = 2048   # 上限
+max_pixel     = 2560   # 上限
 ```
 
 工具参数 `size`（可选，整数）用来指定长边像素。优先级：**显式指定 > 默认值**，
@@ -37,7 +48,7 @@ max_pixel     = 2048   # 上限
 | 场景 | 建议 |
 |---|---|
 | 不传 | 用 `default_pixel` |
-| 节点多的流程图、对比表、带标注示意图 | 调大 1600~2048 |
+| 节点多的流程图、对比表、带标注示意图 | 调大 1600~2560 |
 | 图标、轻量示意 | 调小 480~800 |
 
 ## 字体（重要）
@@ -110,7 +121,7 @@ config_version = "0.2.0"
 [render]
 default_pixel = 1280
 min_pixel = 320
-max_pixel = 2048
+max_pixel = 2560
 background_enabled = true
 background_color = "#ffffff"
 

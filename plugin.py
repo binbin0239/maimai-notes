@@ -86,6 +86,9 @@ _SESSION_GROUP_TTL_SEC = 300.0
 # 受群聊白名单约束的工具。将来加文档类工具时，把名字加进这里即可沿用同一套白名单。
 _GROUP_GATED_TOOLS = frozenset({"draw_svg"})
 
+# 插件自带字体提供的族名。配置里填了别的名字又没有额外字体时，文字会渲染不出来。
+BUNDLED_FAMILIES = frozenset({"Noto Sans SC", "Noto Serif SC", "Noto Sans Mono CJK SC"})
+
 
 def discover_fonts(extra_dirs: list[str] | None = None) -> list[str]:
     """扫描字体目录，返回字体文件绝对路径列表（按目录组合缓存）。
@@ -321,6 +324,47 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         self.ctx.logger.info(
             "麦麦笔记已加载（可用字体 %d 个，chat_scope=%s）" % (len(fonts), _CHAT_SCOPE)
         )
+        self._check_font_families(fonts)
+
+    def _check_font_families(self, fonts: list[str]) -> None:
+        """检查配置的字体族能不能对上，对不上给个明确 warning。
+
+        字体族名写错时渲染器不会报错，只是**画不出文字**（图形正常、文字全空）。
+        这里在启动时提醒一次，免得用户对着空白图不知道哪里错了。
+
+        Args:
+            fonts: `discover_fonts()` 扫到的字体文件列表。
+        """
+        try:
+            extra_fonts = [
+                f for f in fonts if os.path.dirname(f) != _bundled_font_dir()
+            ]
+            if extra_fonts:
+                # 有用户自己的字体，族名无法预判，不做判断
+                return
+
+            font_cfg = getattr(self.config, "font", None)
+            configured = {
+                "family": self._font_family(),
+                "serif_family": str(getattr(font_cfg, "serif_family", "") or ""),
+                "monospace_family": str(
+                    getattr(font_cfg, "monospace_family", "") or ""
+                ),
+            }
+            unknown = {
+                k: v for k, v in configured.items() if v and v not in BUNDLED_FAMILIES
+            }
+            if unknown:
+                self.ctx.logger.warning(
+                    "字体族对不上自带字体，文字可能渲染不出来：%s；"
+                    "自带字体族只有 %s。改配置里的字体族，或把对应字体文件放进额外字体目录。"
+                    % (
+                        "、".join("%s=%s" % (k, v) for k, v in unknown.items()),
+                        "、".join(sorted(BUNDLED_FAMILIES)),
+                    )
+                )
+        except Exception:
+            pass
 
     async def on_unload(self) -> None:
         """插件卸载时执行。"""
@@ -374,6 +418,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             self.ctx.logger.info(
                 "麦麦笔记配置已更新 (scope=%s, version=%s)" % (scope, version)
             )
+            self._check_font_families(discover_fonts(self._extra_font_dirs()))
             # chat_scope 是静态装饰器参数，靠自动重载一次来同步
             want = "all" if bool(getattr(self.config.plugin, "allow_group", False)) else "private"
             if want != _CHAT_SCOPE:

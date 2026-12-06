@@ -376,6 +376,26 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             "麦麦笔记已加载（可用字体 %d 个，chat_scope=%s）" % (len(fonts), _CHAT_SCOPE)
         )
         self._check_font_families(fonts)
+        await self._check_group_capability()
+
+    async def _check_group_capability(self) -> None:
+        """启动时确认能否读到群聊会话。
+
+        群白名单要靠 `chat.get_group_streams` 把会话映射成群号；这个能力没在 manifest 里声明时，
+        宿主会直接拒绝，而调用处把失败吞成了"不是群聊"，白名单会**静默失效**。
+        2026-12-07 就因为这个栽过一次，所以这里启动时验一次、把结论写进日志。
+        """
+        try:
+            result = await self.ctx.chat.get_group_streams()
+            streams = self._streams_of(result)
+            self.ctx.logger.info(
+                "群号解析可用（群聊会话 %d 个），群白名单可以生效" % len(streams)
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.ctx.logger.warning(
+                "读不到群聊会话（%s）：群白名单会失效、群里的工具照常可用。"
+                "检查 manifest 的 capabilities 里有没有 chat.get_group_streams。" % exc
+            )
 
     def _check_font_families(self, fonts: list[str]) -> None:
         """检查配置的字体族能不能对上，对不上给个明确 warning。
@@ -564,6 +584,19 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         cfg = getattr(self.config, "plugin", None)
         return bool(getattr(cfg, "allow_group", False))
 
+    @staticmethod
+    def _streams_of(result: Any) -> list[dict[str, Any]]:
+        """把 `chat.get_*_streams` 的返回值统一成列表。
+
+        SDK 会按 `_CAPABILITY_RESULT_KEYS`（`"chat.get_group_streams": "streams"`）
+        把 `{"success": True, "streams": [...]}` **解包成裸列表**，不再返回字典。
+        两种形状都认，免得换 SDK 版本又炸一次。
+        """
+        if isinstance(result, dict):
+            streams = result.get("streams")
+            return streams if isinstance(streams, list) else []
+        return result if isinstance(result, list) else []
+
     async def _session_group_id(self, session_id: str) -> str:
         """查会话所属群号。
 
@@ -587,7 +620,7 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         group_id = ""
         try:
             result = await self.ctx.chat.get_group_streams()
-            streams = (result or {}).get("streams") or []
+            streams = self._streams_of(result)
             for item in streams:
                 if str(item.get("stream_id") or "") == key:
                     group_id = str(item.get("group_id") or "")

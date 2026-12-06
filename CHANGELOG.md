@@ -44,16 +44,38 @@
   现在改成"没有找到任何字体文件，文字会整段丢失"。
 - `draw_svg` 成功返回里不再带 `svg_code`（每画一次往上下文塞 2~4KB，没有用处）。
 
+### 群白名单修好：能力没声明 + 返回形状读错（2026-12-07 二次复查）
+
+**两次原因叠在一起，任何一个都会让白名单静默失效。**
+
+1. **`chat.get_group_streams` 没在 manifest 里声明。**
+   宿主只授权 `capabilities` 数组里列出的能力（`_ALWAYS_ALLOWED_CAPABILITIES` 只有
+   `api.replace_dynamic`），调用未声明的能力直接返回 `E_CAPABILITY_DENIED`。
+   已补进 `_manifest.json` 的 `capabilities`。
+   → **这项改动要重启 MaiBot 才生效**（manifest 不参与热重载）。
+
+2. **返回值形状读错。** SDK 的 `_CAPABILITY_RESULT_KEYS` 里写着
+   `"chat.get_group_streams": "streams"`，会把 `{"success": true, "streams": [...]}`
+   **解包成裸列表**返回；而代码按 `result.get("streams")` 读，抛
+   `'list' object has no attribute 'get'`，又被 `except` 吞掉 → 群号永远是空串 → 放行。
+   新增 `_streams_of()` 同时认 dict 和 list 两种形状。
+
+3. **加启动自检**：`on_load` 里调一次 `get_group_streams`，把结论写进日志——
+   `群号解析可用（群聊会话 N 个）` 或 `读不到群聊会话（原因）`。
+   这次就是靠它当场发现返回类型不对的；以后这个能力再出问题，开机就能看见。
+
+验证：重启后日志 `群号解析可用（群聊会话 1 个），群白名单可以生效`。
+
 ### 已知问题（暂不修）
 
 - **群白名单只能手填群号。** 配置页做不了下拉：运行时控件只有 `qrcode` / `status` / `action`
   三种，没有选择器，`action` 也不带参数；插件也没有写配置的能力（只有 `config.get` 系列）。
   （另外 MaiBot 并没有 AstrBot 的 UMO，等价物是哈希形态的 `session_id` 和可读的 `group_id`，
   白名单用 `group_id` 是对的。）
-- **白名单查不到群号时放行**（fail-open）：`_session_group_id()` 失败返回空串，
+- **白名单查不到群号时放行**（fail-open）：`_session_group_id()` 出错时返回空串，
   调用点把空串当"不是群聊"放行，且失败结果进缓存，一次异常让白名单失效 5 分钟。
   只在**白名单非空**时有影响；空白名单 = 所有群可用是有意设计。
-  真要修得先区分"私聊"和"群聊但没查到"，属于策略问题，暂不动。
+  能力声明和返回形状已在 2026-12-07 修好（见上一节），现在只剩真正的异常路径。
 
 ### 工具描述回到「大道至简」，并更正一条错误的旧结论
 

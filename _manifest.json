@@ -37,7 +37,8 @@
     "capabilities": [
         "send.text",
         "send.image",
-        "component.reload_plugin"
+        "component.reload_plugin",
+        "chat.get_group_streams"
     ],
     "i18n": {
         "default_locale": "zh-CN",

@@ -61,7 +61,7 @@ def _resolve_chat_scope() -> str:
 
 _CHAT_SCOPE = _resolve_chat_scope()
 
-_PLUGIN_ID = "local.maimai-notes"
+_PLUGIN_ID = "github.binbin0239.maimai-notes"
 _SELF_RELOAD_SCHEDULED = False
 
 

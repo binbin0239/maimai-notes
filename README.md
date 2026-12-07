@@ -107,8 +107,21 @@ max_pixel     = 2560   # 上限
 | `NotoSansSC-Bold.ttf` | Noto Sans SC（粗体） | 2.41 MiB | 8,799 |
 | `NotoSerifSC-Regular.ttf` | Noto Serif SC | 3.33 MiB | 8,797 |
 | `NotoSansMonoCJKsc-Regular.otf` | Noto Sans Mono CJK SC | 2.85 MiB | 14,601，**中文等宽** |
+| `NotoSansSymbols2-Subset.ttf` | Noto Sans Symbols 2 | 150 KiB | 638（**兜底符号**：勾叉、勾选框、三角等） |
 
-源字体用 `fonttools` 实例化 + 子集化，41+ MB 压到 **16.0 MiB**。许可证在 `fonts/LICENSE-*.txt`（SIL OFL 1.1）。
+源字体用 `fonttools` 实例化 + 子集化，41+ MB 压到 **16.2 MiB**。许可证在 `fonts/LICENSE-*.txt`（SIL OFL 1.1）。
+
+**为什么多带一个符号字体**：Noto Sans CJK 里**没有勾叉族**（`✔ ✗ ✘ ✖ ✕ ☑ ☒`），
+画"已筛掉"这类内容时模型自然写 `✗`，就会渲染成 `.notdef` 方框。
+resvg 会**逐字回退**到 `font_files` 里的其它字体，所以补一个 150 KiB 的符号子集就够，
+CJK 字体本身不用重做。SC 里已有的字（`✓ → ×`）仍然走 SC，字形不变。
+
+实测覆盖（2026-12-07）：
+
+| 结果 | 字符 |
+|---|---|
+| ✅ 正常 | `✓ ✔ ✗ ✘ ✖ ✕ × ☑ ☒ ▸ ▹ ◀ ▶ → ← ↔ ⇒ ● ○ ◆ ◇ ■ □ ▲ ▼ ★ ☆ ※ ① ⚠ √ ≥ ≤ ≠ ∞` |
+| ❌ 仍缺字 | `❌ ❎`（彩色 emoji 区）`⟶`（符号字体源文件里没有这个码点） |
 
 **SVG 里三种风格直接用**：
 

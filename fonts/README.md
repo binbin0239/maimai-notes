@@ -8,8 +8,14 @@
 | `NotoSansSC-Bold.ttf` | Noto Sans SC | 2.4 MB | GB2312 + 符号区 |
 | `NotoSerifSC-Regular.ttf` | Noto Serif SC | 3.3 MB | GB2312 + 符号区 |
 | `NotoSansMonoCJKsc-Regular.otf` | Noto Sans Mono CJK SC | 2.9 MB | GB2312 + 符号区（**中文也是等宽**） |
+| `NotoSansSymbols2-Subset.ttf` | Noto Sans Symbols 2 | 150 KB | **兜底符号**：勾叉、勾选框、三角、几何等 CJK 字体缺的字形 |
 
-合计约 16 MB。
+合计约 16.2 MB。
+
+> `NotoSansSymbols2-Subset.ttf` 是 2026-12-07 加的。起因：她画「已筛掉 3 条…」时用了 `✗`，
+> 而 Noto Sans CJK 里**没有勾叉族**（`✔ ✗ ✘ ✖ ✕ ☑ ☒` 全是缺字），渲染成 `.notdef` 方框。
+> resvg 会**逐字回退**到 `font_files` 里别的字体，所以加这一个文件就够，不用合并进 SC。
+> 它是兜底：SC 里有的字（`✓` `→` `×`）仍然走 SC，字形不变。
 
 **符号区包含**（这几段是 2026-12-06 补的，之前漏了会渲染成豆腐块）：
 
@@ -26,6 +32,15 @@
 
 **彩色 emoji 不在里面**（`✅ 🎉 😀` 这些在 Noto Sans CJK 源字体里就没有），
 要 emoji 得另配 Noto Emoji，本插件没带 —— 工具描述里已经提示模型改用 `✓ ★ →`。
+
+**仍会缺字的**（实测 2026-12-07）：
+
+| 字符 | 说明 |
+|---|---|
+| `❌` `❎` `✅` 等彩色 emoji | emoji 区，单色字体里没有；符号字体也没带 |
+| `⟶` U+27F6 | Noto Sans Symbols 2 源文件里就没有这个码点 |
+
+其余常用符号都覆盖：`✓ ✔ ✗ ✘ ✖ ✕ ☑ ☒ ▸ ▹ ● ○ ■ □ ▲ ▼ ◀ ▶ → ← ↑ ↓ ↔ ⇒ ⇐ ★ ☆ ♥ ⚠ ① ② ③ ≤ ≥ ≠ ∞ √ Σ Δ`
 
 ## 怎么来的
 
@@ -59,8 +74,9 @@
 | Noto Sans SC | SIL Open Font License 1.1 | `LICENSE-NotoSansSC.txt` |
 | Noto Serif SC | SIL Open Font License 1.1 | `LICENSE-NotoSerifSC.txt` |
 | Noto Sans Mono CJK SC | SIL Open Font License 1.1 | `LICENSE-NotoSansMonoCJKsc.txt` |
+| Noto Sans Symbols 2 | SIL Open Font License 1.1 | `LICENSE-NotoSansSymbols2.txt` |
 
-三者同属 noto-cjk 仓库、同一份 OFL。OFL 要求随字体附带许可证文本，所以放在同目录。
+OFL 要求随字体附带许可证文本，所以放在同目录。
 
 ## 想换字体
 

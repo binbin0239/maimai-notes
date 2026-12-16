@@ -3,7 +3,7 @@
 
 [plugin]
 enabled = true
-config_version = "0.7.1"
+config_version = "0.7.2"
 # 是否允许在群聊里画图。关闭时工具对群聊完全不可见（只在私聊可见）
 allow_group = false
 # 群聊白名单：填群号，一行一个。

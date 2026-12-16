@@ -208,7 +208,7 @@ class PluginSectionConfig(PluginConfigBase):
     )
     config_version: str = setting(
         "配置版本",
-        default="0.7.1",
+        default="0.7.2",
         description="配置结构变更时更新。当前安装的插件版本见页面顶部。",
         json_schema_extra={"disabled": True},
     )
@@ -422,12 +422,47 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             self.ctx.logger.info(
                 "群号解析可用（群聊会话 %d 个），群白名单可以生效" % len(streams)
             )
+            self._check_whitelist_entries(streams)
         except Exception as exc:  # noqa: BLE001
             self.ctx.logger.warning(
                 "读不到群聊会话（%s）：群白名单无法确认，已配置白名单时画图会一律被拦下"
                 "（fail-closed），直到宿主恢复；检查 manifest 的 capabilities 里有没有 "
                 "chat.get_group_streams。" % exc
             )
+
+    def _check_whitelist_entries(self, streams: list[dict[str, Any]]) -> None:
+        """启动时核对白名单里的群号能不能对上当前活跃的群聊。
+
+        白名单是纯字符串精确匹配（只去首尾空白），填错一个数字不会报错，
+        只会让那个群永远开不了画图；更糟的是恰好撞上另一个真实群号，放行错群。
+        这里把对不上的群号写进 warning，并列出当前活跃群聊（群号 + 群名）方便对照。
+        """
+        whitelist = self._group_whitelist()
+        if not whitelist:
+            return
+        known: dict[str, str] = {}
+        for item in streams:
+            gid = str(item.get("group_id") or "")
+            if gid:
+                known[gid] = str(item.get("group_name") or "")
+        unmatched = sorted(gid for gid in whitelist if gid not in known)
+        if not unmatched:
+            return
+        if not known:
+            self.ctx.logger.warning(
+                "群白名单里的 %d 个群号暂时对不上任何活跃群聊（当前活跃群聊会话 0 个，"
+                "可能还没加载）：%s；稍后可在群聊里确认群号是否填错。"
+                % (len(unmatched), "、".join(unmatched))
+            )
+            return
+        active = "、".join(
+            f"{gid}（{name}）" if name else gid for gid, name in sorted(known.items())
+        )
+        self.ctx.logger.warning(
+            "群白名单里有 %d 个群号对不上当前活跃的群聊会话：%s；当前活跃群聊：%s。"
+            "请核对是否填错群号（填错的群不会被允许画图）。"
+            % (len(unmatched), "、".join(unmatched), active)
+        )
 
     def _check_font_families(self, fonts: list[str]) -> None:
         """检查配置的字体族能不能对上，对不上给个明确 warning。

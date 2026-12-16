@@ -208,7 +208,7 @@ class PluginSectionConfig(PluginConfigBase):
     )
     config_version: str = setting(
         "配置版本",
-        default="0.7.2",
+        default="0.6.4",
         description="配置结构变更时更新。当前安装的插件版本见页面顶部。",
         json_schema_extra={"disabled": True},
     )

@@ -1,6 +1,9 @@
 # 更新记录
 
-## 0.7.2 — 2026-12-17
+## 0.6.4 — 2026-12-17
+
+> 注：本版曾因版本号误判，短时间内被误发为 0.7.0 → 0.7.1 → 0.7.2。已撤回那三个 Release/tag，
+> 全部内容合并为 **0.6.4**（0.6.3 的补丁修复版），代码与最终版一致。
 
 ### 启动时核对白名单群号，对不上活跃群聊的给 warning
 
@@ -15,11 +18,9 @@
   单独打「当前活跃群聊会话 0 个」的 warning，不把它算成"填错"；
 - 只在启动（on_load）时检查一次，不影响画图/白名单判断本身。
 
-## 0.7.1 — 2026-12-17
+### 补上 fail-closed 漏掉的一种「失败返回」
 
-### 补上 0.7.0 的 fail-closed 漏掉的一种「失败返回」
-
-0.7.0 把「`get_group_streams` 抛异常」认成了查询失败（`_session_group_id()` → `None`）。
+最初把「`get_group_streams` 抛异常」认成了查询失败（`_session_group_id()` → `None`）。
 但宿主 `_cap_chat_get_group_streams()` **内部出错时是返回 `{"success": False, "error": ...}`
 而不是抛异常**（`capabilities/data.py:306-313`）；SDK 归一化时因为 dict 里没有 `streams`，
 会原样返回这个 dict。原来的 `_streams_of()` 把它当作「群聊会话 0 个」→ 解析成功但没匹配到 →
@@ -33,15 +34,13 @@
 - `_session_group_id()` → `None`，缓存为空；
 - 白名单非空时 hook 过滤受控工具；`draw_svg` 返回 error、不发送。
 
-## 0.7.0 — 2026-12-17
-
 ### 群白名单查询失败改为 fail-closed（补 0.6.3 的审核风险）
 
 0.6.3 发布版的审核意见（市场 #2050）指出：`_session_group_id()` 调用了
 `chat.get_group_streams`，但 **0.6.3 的 manifest 没声明这个能力**；一旦宿主按声明校验，
 权限异常会被吞掉、返回空群号，而两个调用点都把空群号当「不是群聊」放行 →
 白名单失效。**审核说得对。** 能力声明和返回值形状的修复是在 0.6.3 tag 之后才提交的
-（`b45f9beb` 等，当时未发新版本），所以 0.6.3 tag 里确实还有这个 bug；**0.7.0 的 manifest
+（`b45f9beb` 等，当时未发新版本），所以 0.6.3 tag 里确实还有这个 bug；**本版 0.6.4 的 manifest
 已包含 `chat.get_group_streams`**。
 
 同时把真正的异常路径也收紧，不再 fail-open：
@@ -216,10 +215,10 @@
   三种，没有选择器，`action` 也不带参数；插件也没有写配置的能力（只有 `config.get` 系列）。
   （另外 MaiBot 并没有 AstrBot 的 UMO，等价物是哈希形态的 `session_id` 和可读的 `group_id`，
   白名单用 `group_id` 是对的。）
-- **~~白名单查不到群号时放行（fail-open）~~ 已在 0.7.0 改为 fail-closed**：
+- **~~白名单查不到群号时放行（fail-open）~~ 已在本版改为 fail-closed**：
   `_session_group_id()` 出错时返回 None，调用点按「白名单未命中」处理（摘工具 / 返回 error）；
   失败不写缓存。详见本版最上面一节。
-  能力声明（`chat.get_group_streams`）和返回值形状（`_streams_of()`）也在 0.7.0 tag 里。
+  能力声明（`chat.get_group_streams`）和返回值形状（`_streams_of()`）也在本版 0.6.4 tag 里。
   空白名单 = 所有群可用是有意设计，保持不变。
 
 ### 工具描述回到「大道至简」，并更正一条错误的旧结论

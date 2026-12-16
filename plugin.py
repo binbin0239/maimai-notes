@@ -208,7 +208,7 @@ class PluginSectionConfig(PluginConfigBase):
     )
     config_version: str = setting(
         "配置版本",
-        default="0.6.3",
+        default="0.7.0",
         description="配置结构变更时更新。当前安装的插件版本见页面顶部。",
         json_schema_extra={"disabled": True},
     )
@@ -424,8 +424,9 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             )
         except Exception as exc:  # noqa: BLE001
             self.ctx.logger.warning(
-                "读不到群聊会话（%s）：群白名单会失效、群里的工具照常可用。"
-                "检查 manifest 的 capabilities 里有没有 chat.get_group_streams。" % exc
+                "读不到群聊会话（%s）：群白名单无法确认，已配置白名单时画图会一律被拦下"
+                "（fail-closed），直到宿主恢复；检查 manifest 的 capabilities 里有没有 "
+                "chat.get_group_streams。" % exc
             )
 
     def _check_font_families(self, fonts: list[str]) -> None:
@@ -636,18 +637,20 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             return streams if isinstance(streams, list) else []
         return result if isinstance(result, list) else []
 
-    async def _session_group_id(self, session_id: str) -> str:
+    async def _session_group_id(self, session_id: str) -> str | None:
         """查会话所属群号。
 
         Args:
             session_id: 会话 ID（与 stream_id 相同）。
 
         Returns:
-            群号；私聊或查不到时返回空字符串。
+            群号；**空字符串**表示确认不是群聊（私聊）；
+            **None** 表示查询失败、无法判断——调用方不能把它当私聊放行，
+            要按「白名单未命中」处理（fail-closed）。
         """
         key = str(session_id or "")
         if not key:
-            return ""
+            return None
 
         import time as _time
 
@@ -670,11 +673,12 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
 
         # 只有"真的查成功了"才缓存：
         # - 查成功但没匹配到，多半是私聊，缓存空串能省掉后续每次画的 RPC；
-        # - 查失败不缓存，否则一次异常会让白名单失效整整 5 分钟。
+        # - 查失败**不缓存**，否则一次异常会让白名单状态错整整 5 分钟。
         # 时间戳在查询**返回之后**取，缓存期才是完整的 TTL。
         if resolved:
             _SESSION_GROUP_CACHE[key] = (group_id, _time.monotonic())
-        return group_id
+            return group_id
+        return None
 
     # ---------- Hook：群聊白名单 ----------
 
@@ -692,6 +696,9 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         只有「总开关打开 + 白名单非空 + 当前是群聊 + 群号不在白名单」时才摘除，
         其它情况一律放行（私聊、白名单为空、总开关关闭都不动）。
 
+        **查询失败（`_session_group_id()` 返回 None）时按受限处理（fail-closed）**：
+        白名单已配置却确认不了会话类型，不能当私聊放行，本轮摘掉受控工具。
+
         Args:
             session_id: 当前会话 ID。
             tool_definitions: 本轮准备发给 planner 的工具定义列表。
@@ -708,7 +715,10 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             return {"action": "continue"}
 
         group_id = await self._session_group_id(session_id)
-        if not group_id or group_id in whitelist:
+        # 空串 = 确认是私聊：白名单只管群聊，放行。
+        # 群号且在白名单内：放行。
+        # 其它（群号不在白名单 / None 查询失败）：fail-closed，摘掉受控工具。
+        if group_id == "" or (group_id is not None and group_id in whitelist):
             return {"action": "continue"}
 
         kept = [
@@ -720,9 +730,14 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             return {"action": "continue"}
 
         try:
-            self.ctx.logger.info(
-                "群 %s 不在白名单内，本轮不提供画图工具" % group_id
-            )
+            if group_id is None:
+                self.ctx.logger.warning(
+                    "查不到会话所属群号，白名单无法确认：本轮按受限处理，不提供画图工具"
+                )
+            else:
+                self.ctx.logger.info(
+                    "群 %s 不在白名单内，本轮不提供画图工具" % group_id
+                )
         except Exception:
             pass
         return {
@@ -1203,20 +1218,26 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
             # 兜底：工具可能已通过 tool_search 留在上下文里，群聊权限在这里再拦一次
             if stream_id:
                 gid = await self._session_group_id(str(stream_id))
-                if gid:
+                reason = ""
+                if gid is None:
+                    # 查询失败：无法判断是私聊还是群聊。
+                    # 不能当私聊放行（fail-closed）：先不画，等宿主恢复。
+                    reason = "暂时确认不了这个会话能不能画图（群白名单查不到会话信息）"
+                elif gid:
                     wl = self._group_whitelist()
                     if not self._allow_group():
                         reason = "群聊默认不可用"
                     elif wl and gid not in wl:
                         reason = "这个群不在画图白名单里"
-                    else:
-                        reason = ""
-                    if reason:
-                        try:
+                if reason:
+                    try:
+                        if gid is None:
+                            self.ctx.logger.warning("群白名单查询失败，暂不画图：%s" % reason)
+                        else:
                             self.ctx.logger.info("群 %s 不可画图：%s" % (gid, reason))
-                        except Exception:
-                            pass
-                        return {"content": "%s，这次不画。" % reason, "status": "error"}
+                    except Exception:
+                        pass
+                    return {"content": "%s，这次不画。" % reason, "status": "error"}
 
             pixel = self._resolve_pixel(size)
 

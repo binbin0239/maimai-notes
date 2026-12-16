@@ -76,6 +76,12 @@ group_whitelist = []    # 白名单，默认空
 白名单不在调用时才拒绝，而是**本轮直接把工具从工具表里摘掉**（`maisaka.planner.before_request` 钩子），
 模型根本看不到；工具若已通过 `tool_search` 留在上下文里，`draw_svg` 内部还会再拦一次。
 
+白名单依赖宿主能力 `chat.get_group_streams`（manifest 已声明）。
+**如果宿主的会话查询失败**，插件无法判断这是私聊还是群聊，**不会当作私聊放行**：
+白名单非空时钩子本轮先摘掉画图工具，`draw_svg` 的兜底检查也会返回
+「暂时确认不了这个会话能不能画图」（不发送）——按受限处理（fail-closed）。
+查询失败不写缓存，宿主恢复后下一轮自动正常。
+
 改这两项保存后会自动重载一次，约 2 秒生效，不用重启。
 
 ## 尺寸
@@ -181,7 +187,7 @@ MaiBot 1.4.9 自己就要求 `Requires-Python >=3.12`，本插件也用 `tomllib
 ```toml
 [plugin]
 enabled = true
-config_version = "0.6.3"
+config_version = "0.7.0"
 allow_group = false
 group_whitelist = []
 

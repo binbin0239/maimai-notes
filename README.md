@@ -187,7 +187,7 @@ MaiBot 1.4.9 自己就要求 `Requires-Python >=3.12`，本插件也用 `tomllib
 ```toml
 [plugin]
 enabled = true
-config_version = "0.7.0"
+config_version = "0.7.1"
 allow_group = false
 group_whitelist = []
 

@@ -208,7 +208,7 @@ class PluginSectionConfig(PluginConfigBase):
     )
     config_version: str = setting(
         "配置版本",
-        default="0.7.0",
+        default="0.7.1",
         description="配置结构变更时更新。当前安装的插件版本见页面顶部。",
         json_schema_extra={"disabled": True},
     )
@@ -633,9 +633,20 @@ class MaiMaiNotesPlugin(MaiBotPlugin):
         两种形状都认，免得换 SDK 版本又炸一次。
         """
         if isinstance(result, dict):
+            # 宿主实现内部出错时是**返回** {"success": False, "error": ...}
+            # （不是抛异常）；SDK 归一化后会原样变成 dict。
+            # 这同样是"查询失败"，不能当空列表 → 私聊 → 放行。
+            if result.get("success") is False:
+                raise RuntimeError(
+                    str(result.get("error") or "chat.get_group_streams 返回失败")
+                )
             streams = result.get("streams")
             return streams if isinstance(streams, list) else []
-        return result if isinstance(result, list) else []
+        if isinstance(result, list):
+            return result
+        raise TypeError(
+            "chat.get_group_streams 返回了意外类型: %s" % type(result).__name__
+        )
 
     async def _session_group_id(self, session_id: str) -> str | None:
         """查会话所属群号。

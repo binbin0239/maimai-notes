@@ -1,5 +1,23 @@
 # 更新记录
 
+## 0.7.1 — 2026-12-17
+
+### 补上 0.7.0 的 fail-closed 漏掉的一种「失败返回」
+
+0.7.0 把「`get_group_streams` 抛异常」认成了查询失败（`_session_group_id()` → `None`）。
+但宿主 `_cap_chat_get_group_streams()` **内部出错时是返回 `{"success": False, "error": ...}`
+而不是抛异常**（`capabilities/data.py:306-313`）；SDK 归一化时因为 dict 里没有 `streams`，
+会原样返回这个 dict。原来的 `_streams_of()` 把它当作「群聊会话 0 个」→ 解析成功但没匹配到 →
+误判私聊 → 又放行了。
+
+修复：`_streams_of()` 现在对 `success is False` 抛 `RuntimeError`、对非 list/dict 抛
+`TypeError`；`_session_group_id()` 的 try/except 接住 → `resolved` 不置位 → 返回 `None`；
+启动自检也会落到 warning 分支（不再打印"群号解析可用 0 个"）。
+
+验证：mock 让 `get_group_streams()` 返回 `{"success": False, "error": "模拟内部失败"}`：
+- `_session_group_id()` → `None`，缓存为空；
+- 白名单非空时 hook 过滤受控工具；`draw_svg` 返回 error、不发送。
+
 ## 0.7.0 — 2026-12-17
 
 ### 群白名单查询失败改为 fail-closed（补 0.6.3 的审核风险）
